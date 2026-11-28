@@ -63,7 +63,6 @@ function requestLock(fresh: boolean) {
   if (pendingLock || !game) return
   if (fresh) {
     game.reset(); clearInput(); ended = false
-    game.say('이동 · 마우스로 시점 조작', 3.5)
   }
   byId('lock-error').hidden = true
   pendingLock = true
@@ -264,12 +263,10 @@ function renderHud() {
   byId('boss').hidden = game.zone !== 4 || game.boss.hp <= 0
   text('boss-label', game.bossPhase === 2 ? '중앙 경비체 · 2페이즈' : '중앙 경비체')
   byId('boss').classList.toggle('phase-two', game.bossPhase === 2)
-  text('boss-cue', game.bossCue)
   bar('boss-bar', game.boss.hp / game.boss.spec.hp)
   const prompt = byId('prompt')
   prompt.hidden = !game.prompt
   if (game.prompt) { text('interact-key', keyLabel(settings.keys.interact)); prompt.querySelector('b')!.textContent = game.prompt.label }
-  text('notice', game.noticeUntil > run.stats.time ? game.notice : '')
   byId('quick').hidden = !down('quick')
   if (down('quick')) text('quick',
     `${game.objective}\n${keyLabel(settings.keys.interact)} 상호작용 · ${keyLabel(settings.keys.reload)} 재장전\n${keyLabel(settings.keys.swap)} 무기 교체 · ${keyLabel(settings.keys.light)} 손전등`)

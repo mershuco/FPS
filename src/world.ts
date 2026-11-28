@@ -18,15 +18,17 @@ export const zones: Zone[] = [
   { label: '최종 제어실', near: -51, far: -73, width: 19 },
   { label: '비상 탈출실', near: -73, far: -80, width: 6 },
 ]
-export const spawns: [EnemyKind, number, number, number][] = [
-  ['guard', -1.25, -14.6, 1], ['guard', 1.35, -16.55, 1],
-  ['runner', .15, -13.4, 1], ['drone', -.28, -18.4, 1],
-  ['guard', -.93, -29.1, 2], ['guard', .19, -31.35, 2], ['guard', -.88, -36.8, 2],
-  ['runner', -.45, -32.5, 2], ['runner', .25, -34.42, 2],
-  ['drone', -.78, -34.75, 2], ['drone', .32, -37.8, 2], ['sentinel', .45, -39.45, 2],
+export const spawns: [EnemyKind, number, number, number, boolean?][] = [
+  ['guard', -4.9, -19.25, 1], ['guard', 4.92, -20.37, 1],
+  ['runner', -.15, -13.4, 1], ['drone', .49, -17.4, 1],
+  ['guard', -7.37, -29.45, 2], ['guard', 6.75, -31.06, 2], ['guard', -7.23, -36.95, 2],
+  ['runner', -.48, -30.2, 2], ['runner', 7.35, -32.76, 2],
+  ['drone', -6.78, -38.21, 2], ['drone', 6.93, -38.48, 2], ['sentinel', -.59, -39.01, 2],
   ['runner', 1.15, -46.12, 3], ['guard', 1.58, -49.74, 3],
   ['drone', -1.32, -49.0, 3], ['turret', -1.65, -49.72, 3],
   ['boss', 0, -66.6, 4],
+  ['guard', -4.96, -68.05, 4, true], ['guard', 4.95, -68.05, 4, true],
+  ['runner', -7.84, -71.72, 4, true], ['drone', 7.87, -71.7, 4, true],
 ]
 
 function texture(color: number, kind: 'metal' | 'floor' | 'hazard' = 'metal') {
@@ -68,6 +70,7 @@ export const mat = {
   cyan: new T.MeshBasicMaterial({ color: 0x8cf7e1 }),
   water: new T.MeshStandardMaterial({ color: 0x51d7c5, emissive: 0x1a8a81, emissiveIntensity: 1.18, roughness: .45 }),
   red: new T.MeshBasicMaterial({ color: 0xff7951 }),
+  violet: new T.MeshBasicMaterial({ color: 0xff7ce8 }),
   amber: new T.MeshBasicMaterial({ color: 0xf3bd66 }),
   dim: new T.MeshBasicMaterial({ color: 0x7e3527 }),
   white: new T.MeshBasicMaterial({ color: 0xe1e7d8 }),
@@ -100,6 +103,7 @@ export class Facility {
   solids: Solid[] = []
   doors: Door[] = []
   sideShutters: Shutter[] = []
+  bossEmitters: { muzzle: T.Vector3; lamp: T.Mesh }[] = []
   lights: T.PointLight[] = []
   panel = new T.Vector3(2.65, 1.25, -38.32)
   exit = new T.Vector3(0, 1.15, -78.05)
@@ -120,6 +124,13 @@ export class Facility {
     this.portal(-73, 19, '비상 탈출실', '05', '탈출실 개방')
 
     for (const bay of bossBays) this.reinforcementBay(bay.side, bay.x, bay.z)
+    for (const side of [-1, 1]) for (const z of [-57.4, -68.7]) {
+      const mount = new T.Group(); this.group.add(mount)
+      box(mount, mat.dark, side * 9.32, 1.35, z, .3, .54, .74)
+      box(mount, mat.steel, side * 9.12, 1.35, z, .28, .36, .48)
+      const lamp = box(mount, mat.dim, side * 8.965, 1.35, z, .04, .21, .3)
+      this.bossEmitters.push({ muzzle: new T.Vector3(side * 8.88, 1.35, z), lamp })
+    }
     this.divider(0, -11.05, 3.2, 2.6)
     this.divider(-.1, -25.4, 2.45, 2.73)
     this.divider(.85, -44.15, 2.2, 2.38)
@@ -127,7 +138,7 @@ export class Facility {
     this.divider(0, -54.5, 2.8, 2.65)
     this.crate(2.1, -56.35, 1.5, 1.25)
     this.tank(-4.45, -17.6, 1, 3.65)
-    this.tank(4.7, -19.4, .88, 3.6)
+    this.tank(4.7, -18.93, .88, 3.6)
     this.crate(-3.65, -13.1, 1.7, 1.2); this.crate(3.1, -15.2, 1.85, 1.3)
     this.tank(-6.25, -27.3, 1.33, 3.9)
     this.tank(5.4, -28.7, 1.35, 4.2)
@@ -363,6 +374,7 @@ export class Facility {
     for (const door of this.doors) door.released = false
     for (const { cover } of this.solids) if (cover) cover.visible = true
     this.navigationVersion++
+    this.setEmitters(false)
     for (const item of this.pickups) item.removeFromParent()
     this.pickups.length = 0
     this.relayLamp.material = mat.amber; this.panelLamp.material = mat.dim; this.exitLamp.material = mat.amber
@@ -383,6 +395,9 @@ export class Facility {
     return solid ? { solid, distance } : null
   }
   ray(ray: T.Ray, max: number) { return this.firstHit(ray, max)?.distance ?? max }
+  setEmitters(active: boolean) {
+    for (const { lamp } of this.bossEmitters) lamp.material = active ? mat.violet : mat.dim
+  }
   destroy(solid: Solid) {
     if (!solid.cover?.visible) return false
     solid.cover.visible = false

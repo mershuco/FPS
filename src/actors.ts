@@ -18,7 +18,7 @@ const specs = {
   boss: { hp: 1050, height: 3.26, radius: .69, speed: 1.62 },
 }
 export type Attack = 'idle' | 'charge' | 'fire' | 'recover'
-export type BossPattern = 'burst' | 'sweep' | 'stomp' | 'fan' | 'seekers' | 'zones'
+export type BossPattern = 'burst' | 'sweep' | 'stomp' | 'fan' | 'seekers' | 'zones' | 'wave' | 'crossfire' | 'cascade'
 
 export class Robot {
   group = new T.Group()
@@ -44,11 +44,13 @@ export class Robot {
   deadTime = 0
   stride = 0
   backpedaling = false
-  open = false
+  overdrive = false
+  readonly rifle: boolean
   constructor(public kind: EnemyKind, x: number, z: number, public zone: number, readonly reinforced = false) {
     const base = specs[kind]
     this.spec = reinforced ? { ...base, hp: Math.ceil(base.hp * 1.65), speed: base.speed * 1.14 } : base
     this.hp = this.spec.hp
+    this.rifle = reinforced && kind === 'guard'
     this.group.position.set(x, kind === 'drone' ? DRONE_HEIGHT : 0, z)
     this.variation = Math.sin(x * 17.29 + z * 3.18)
     this.known.copy(this.group.position)
@@ -79,16 +81,10 @@ export class Robot {
     const scale = boss ? 1.66 : 1
     this.group.scale.setScalar(scale)
     this.part(mat.dark, 0, 1.23, 0, .65, .66, .43)
-    this.part(mat.steel, 0, 1.32, .205, .59, .34, .11)
-    if (boss) {
-      this.core = this.part(mat.dim, 0, 1.32, .302, .27, .31, .13, true)
-      this.part(mat.yellow, -.227, 1.34, .273, .145, .33, .12)
-      this.part(mat.yellow, .227, 1.34, .273, .145, .33, .12)
-
-    }
+    this.part(boss ? mat.steel : mat.trim, 0, 1.31, .22, .59, .38, .14)
+    if (boss) this.part(mat.hazard, 0, 1.31, .299, .35, .115, .022)
     const head = this.part(mat.dark, 0, 1.78, .018, .38, .28, .34, !boss)
-    const lens = this.part(mat.red, 0, 1.8, .198, .28, .079, .045, !boss)
-    if (!boss) this.core = lens
+    this.core = this.part(mat.red, 0, 1.8, .198, .28, .079, .045, !boss)
     head.rotation.y = .025
     for (const side of [-1, 1]) {
       const leg = new T.Group(); leg.position.set(side * .19, .94, 0); this.group.add(leg); this.joints.push(leg)
@@ -98,8 +94,16 @@ export class Robot {
       this.part(mat.yellow, side * .43, 1.47, 0, boss ? .36 : .26, .31, .43)
       this.part(mat.steel, side * .45, 1.18, .02, .24, .43, .28)
     }
-    this.part(mat.black, .49, 1.27, .27, boss ? .32 : .18, boss ? .3 : .16, boss ? .68 : .53)
-    this.part(mat.amber, .49, 1.27, boss ? .619 : .547, .08, .07, .04)
+    if (this.rifle) {
+      this.part(mat.dark, .31, 1.30, .43, .15, .13, .55)
+      this.part(mat.steel, .31, 1.36, .52, .13, .075, .43)
+      this.part(mat.black, .31, 1.31, .79, .067, .067, .24)
+      this.part(mat.black, .31, 1.20, .43, .09, .105, .105)
+      this.part(mat.trim, .12, 1.25, .44, .36, .12, .14)
+    } else {
+      this.part(mat.black, .49, 1.27, .27, boss ? .32 : .18, boss ? .3 : .16, boss ? .68 : .53)
+      this.part(mat.amber, .49, 1.27, boss ? .619 : .547, .08, .07, .04)
+    }
     if (boss) {
       this.part(mat.hazard, -.44, 1.489, .228, .32, .14, .05)
       this.part(mat.hazard, .44, 1.489, .228, .32, .14, .05)
@@ -161,7 +165,7 @@ export class Robot {
       const angle = moving ? Math.sin(this.stride + i * Math.PI) * .37 : 0
       joint.rotation.x += (angle - joint.rotation.x) * Math.min(1, dt * 14)
     }
-    this.core.material = this.open ? mat.cyan : this.attack === 'charge' ? mat.amber : this.kind === 'boss' ? mat.dim : this.reinforced ? mat.white : mat.red
+    this.core.material = this.attack === 'charge' ? mat.amber : this.overdrive ? mat.violet : this.reinforced ? mat.white : mat.red
     for (const rotor of this.rotors) rotor.rotation.y += dt * 31
   }
 }

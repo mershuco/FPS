@@ -1,11 +1,12 @@
 import * as T from 'three'
 import { mat, type Facility, type Solid } from './world'
 
-export type BoltKind = 'standard' | 'heavy' | 'seeking'
+export type BoltKind = 'standard' | 'heavy' | 'seeking' | 'cross'
 const styles = {
   standard: { speed: 21, length: .62, size: .047, color: mat.amber, steer: 0 },
   heavy: { speed: 17.5, length: .75, size: .071, color: mat.red, steer: 0 },
   seeking: { speed: 11.5, length: .61, size: .091, color: mat.cyan, steer: 1.06 },
+  cross: { speed: 15.2, length: .79, size: .077, color: mat.violet, steer: 0 },
 }
 export const boltSpeed = (kind: BoltKind) => styles[kind].speed
 const geometry = new T.CylinderGeometry(.43, 1, 1, 6)
@@ -103,11 +104,13 @@ export class GroundWarnings {
   pulse(now: number) {
     warningMaterial.opacity = .57 + Math.sin(now * 21) * .19
   }
+  strike(index: number, explode: (position: T.Vector3, radius: number) => void) {
+    const ring = this.rings[index]
+    if (ring.mesh.visible) explode(ring.mesh.position, ring.radius)
+    ring.mesh.visible = false
+  }
   detonate(explode: (position: T.Vector3, radius: number) => void) {
-    for (const ring of this.rings) {
-      if (ring.mesh.visible) explode(ring.mesh.position, ring.radius)
-      ring.mesh.visible = false
-    }
+    for (let i = 0; i < this.rings.length; i++) this.strike(i, explode)
   }
   reset() { for (const { mesh } of this.rings) mesh.visible = false }
 }
@@ -162,4 +165,39 @@ export class CoverRocket {
   }
 
   reset() { this.group.visible = false }
+}
+
+export class Shockwave {
+  private ring = new T.Mesh(new T.RingGeometry(.938, 1, 100), new T.MeshBasicMaterial({
+    color: 0xff83ec, side: T.DoubleSide, transparent: true, opacity: .88, depthWrite: false,
+  }))
+  private radius = 0
+  private hit = false
+
+  constructor(scene: T.Scene) {
+    this.ring.rotation.x = -Math.PI / 2
+    this.ring.visible = false
+    scene.add(this.ring)
+  }
+
+  launch(origin: T.Vector3) {
+    this.radius = .65; this.hit = false
+    this.ring.position.set(origin.x, .056, origin.z)
+    this.ring.scale.setScalar(this.radius)
+    this.ring.visible = true
+  }
+
+  step(dt: number, player: T.Vector3, inArena: boolean, onHit: (origin: T.Vector3) => void) {
+    if (!this.ring.visible) return
+    const previous = this.radius
+    this.radius += 9.3 * dt
+    const distance = Math.hypot(player.x - this.ring.position.x, player.z - this.ring.position.z)
+    if (!this.hit && inArena && player.y < .39 && distance >= previous * .938 - .21 && distance <= this.radius + .21) {
+      this.hit = true; onHit(this.ring.position)
+    }
+    this.ring.scale.setScalar(this.radius)
+    if (this.radius > 29) this.reset()
+  }
+
+  reset() { this.ring.visible = false }
 }
