@@ -43,6 +43,7 @@ export class Robot {
   recoil = 0
   deadTime = 0
   stride = 0
+  backpedaling = false
   open = false
   constructor(public kind: EnemyKind, x: number, z: number, public zone: number, readonly reinforced = false) {
     const base = specs[kind]
@@ -149,10 +150,10 @@ export class Robot {
       if (this.deadTime > 3.5) this.group.visible = false
       return
     }
-    this.stride += dt * (moving ? (this.kind === 'runner' ? 15 : 9) : 0)
+    this.stride += dt * (moving ? (this.kind === 'runner' ? 15 : this.backpedaling ? -10.5 : 9) : 0)
     this.recoil = Math.max(0, this.recoil - dt * 3)
     this.group.rotation.y = this.yaw
-    this.group.rotation.x = this.kind === 'runner' && this.attack === 'charge' ? .18 : this.recoil * .12
+    this.group.rotation.x = this.kind === 'runner' && this.attack === 'charge' ? .18 : this.recoil * .12 - (this.backpedaling ? .075 : 0)
     this.group.rotation.z = this.recoil * .07
     for (let i = 0; i < this.joints.length; i++) {
       const joint = this.joints[i]

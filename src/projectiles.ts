@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { mat, type Facility } from './world'
+import { mat, type Facility, type Solid } from './world'
 
 export type BoltKind = 'standard' | 'heavy' | 'seeking'
 const styles = {
@@ -110,4 +110,56 @@ export class GroundWarnings {
     }
   }
   reset() { for (const { mesh } of this.rings) mesh.visible = false }
+}
+
+const rocketGeometry = new T.CylinderGeometry(.16, .105, .68, 7)
+const flameGeometry = new T.ConeGeometry(.135, .56, 6)
+const UP = new T.Vector3(0, 1, 0)
+
+export class CoverRocket {
+  private group = new T.Group()
+  private flame = new T.Mesh(flameGeometry, mat.amber)
+  private position = new T.Vector3()
+  private direction = new T.Vector3()
+  private remaining = 0
+
+  constructor(scene: T.Scene) {
+    const body = new T.Mesh(rocketGeometry, mat.steel)
+    body.position.y = -.24
+    this.flame.position.y = -.81
+    this.flame.rotation.z = Math.PI
+    this.group.add(body, this.flame)
+    this.group.visible = false
+    scene.add(this.group)
+  }
+
+  get active() { return this.group.visible }
+
+  launch(from: T.Vector3, target: T.Vector3) {
+    this.position.copy(from)
+    this.direction.copy(target).sub(from)
+    this.remaining = this.direction.length()
+    this.direction.normalize()
+    this.group.quaternion.setFromUnitVectors(UP, this.direction)
+    this.group.position.copy(this.position)
+    this.group.visible = true
+  }
+
+  step(dt: number, level: Facility, impact: (point: T.Vector3, solid: Solid | null) => void) {
+    if (!this.active) return
+    const distance = Math.min(this.remaining, 16 * dt)
+    const ray = new T.Ray(this.position, this.direction)
+    const wall = level.firstHit(ray, distance)
+    this.position.addScaledVector(this.direction, wall?.distance ?? distance)
+    this.remaining -= distance
+    if (wall || this.remaining <= 0) {
+      this.reset()
+      impact(this.position, wall?.solid ?? null)
+    } else {
+      this.group.position.copy(this.position)
+      this.flame.scale.y = .7 + Math.sin(this.remaining * 36) ** 2 * .55
+    }
+  }
+
+  reset() { this.group.visible = false }
 }
