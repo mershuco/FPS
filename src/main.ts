@@ -2,7 +2,7 @@ import './style.css'
 import { Game } from './game'
 import { PointerMotion } from './pointer'
 import { zones } from './world'
-import { actions, BEST_TIME_KEY, bestTime, bindings, clock, defaults, keyLabel, readSettings, save, weapons, type Action, type Outcome, type Settings } from './state'
+import { actions, BEST_TIME_KEY, bestTime, bindings, clock, defaults, keyLabel, MAX_SHIELD, readSettings, save, weapons, type Action, type Outcome, type Settings } from './state'
 
 function byId<T extends HTMLElement = HTMLElement>(id: string) { return document.getElementById(id) as T }
 const overlay = byId('overlay')
@@ -257,7 +257,7 @@ function renderHud() {
   text('zone', zones[game.zone].label)
   text('objective', game.objective)
   text('hp', Math.ceil(run.hp)); bar('hp-bar', run.hp / 100)
-  text('shield', Math.ceil(run.shield)); bar('shield-bar', run.shield / 75)
+  text('shield', Math.ceil(run.shield)); bar('shield-bar', run.shield / MAX_SHIELD)
   text('weapon-name', weapons[equipped].name)
   text('ammo', run.ammo[equipped].mag); text('reserve', ' / ∞')
   text('weapon-state', game.reloadTime > 0 ? '재장전 중' : game.equipTime > 0 ? '무기 교체 중' : '')

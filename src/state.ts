@@ -10,6 +10,12 @@ export function reload(ammo: Ammo, weapon: Weapon) {
   ammo.mag = weapons[weapon].capacity
 }
 export const BEST_TIME_KEY = 'cooling-best-v2'
+export const MAX_SHIELD = 50
+
+export function bossCoverStage(hp: number, maximum: number) {
+  if (hp <= 0) return null
+  return ([.25, .5, .75] as const).find(stage => hp <= maximum * stage) ?? null
+}
 export function applyDamage(vitals: { hp: number; shield: number }, damage: number) {
   const absorbed = Math.min(vitals.shield, damage)
   vitals.shield -= absorbed
@@ -21,7 +27,7 @@ export type Stats = { time: number; kills: number; shots: number; hits: number; 
 export type Outcome = 'escaped' | 'dead' | 'timeout'
 export class Run {
   hp = 100
-  shield = 75
+  shield = MAX_SHIELD
   ammo = freshAmmo()
   stats: Stats = { time: 0, kills: 0, shots: 0, hits: 0, weak: 0, damage: 0 }
   active = false

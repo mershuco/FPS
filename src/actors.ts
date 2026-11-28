@@ -15,7 +15,7 @@ const specs = {
   turret: { hp: 90, height: 1.6, radius: .34, speed: 0 },
   drone: { hp: 66, height: .62, radius: .55, speed: 3.05 },
   sentinel: { hp: 152, height: 2.13, radius: .46, speed: 1.75 },
-  boss: { hp: 900, height: 3.26, radius: .69, speed: 1.62 },
+  boss: { hp: 1050, height: 3.26, radius: .69, speed: 1.62 },
 }
 export type Attack = 'idle' | 'charge' | 'fire' | 'recover'
 export type BossPattern = 'burst' | 'sweep' | 'stomp' | 'fan' | 'seekers' | 'zones'
@@ -47,7 +47,7 @@ export class Robot {
   open = false
   constructor(public kind: EnemyKind, x: number, z: number, public zone: number, readonly reinforced = false) {
     const base = specs[kind]
-    this.spec = reinforced ? { ...base, hp: Math.ceil(base.hp * 1.35), speed: base.speed * 1.14 } : base
+    this.spec = reinforced ? { ...base, hp: Math.ceil(base.hp * 1.65), speed: base.speed * 1.14 } : base
     this.hp = this.spec.hp
     this.group.position.set(x, kind === 'drone' ? DRONE_HEIGHT : 0, z)
     this.variation = Math.sin(x * 17.29 + z * 3.18)
@@ -61,6 +61,7 @@ export class Robot {
     }
     this.group.rotation.y = this.yaw
   }
+  attackDamage(base: number) { return this.reinforced ? Math.ceil(base * 1.45) : base }
   part(m: T.Material, x: number, y: number, z: number, w: number, h: number, d: number, weak = false, parent = this.group) {
     const piece = box(parent, m, x, y, z, w, h, d)
     piece.userData.weak = weak

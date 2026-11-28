@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { applyDamage, clock, reload, Run } from '../src/state.ts'
+import { applyDamage, bossCoverStage, clock, reload, Run } from '../src/state.ts'
 import { PointerMotion } from '../src/pointer.ts'
 
 test('spare magazines are unlimited and each weapon retains its own magazine', () => {
@@ -34,7 +34,7 @@ test('pointer lock rejects recentering and invalid samples while preserving ordi
 
 test('shield absorbs damage first and health cannot become negative', () => {
   const run = new Run()
-  assert.equal(applyDamage(run, 81), 6)
+  assert.equal(applyDamage(run, 56), 6)
   assert.equal(run.shield, 0)
   assert.equal(run.hp, 94)
   assert.equal(applyDamage(run, 150), 94)
@@ -60,8 +60,17 @@ test('a new run resets vitals, ammunition, stats and outcome', () => {
   old.hp = 19; old.ammo[0].mag = 2; old.stats.kills = 9; old.finish('dead')
   const next = new Run()
   assert.equal(next.hp, 100)
-  assert.equal(next.shield, 75)
+  assert.equal(next.shield, 50)
   assert.equal(next.ammo[0].mag, 24)
   assert.equal(next.stats.kills, 0)
   assert.equal(next.outcome, null)
+})
+
+test('the current cover attack survives sudden health drops and stays armed below 25%', () => {
+  assert.equal(bossCoverStage(900, 1050), null)
+  assert.equal(bossCoverStage(787.5, 1050), .75)
+  assert.equal(bossCoverStage(525, 1050), .5)
+  assert.equal(bossCoverStage(262.5, 1050), .25)
+  assert.equal(bossCoverStage(70, 1050), .25)
+  assert.equal(bossCoverStage(0, 1050), null)
 })

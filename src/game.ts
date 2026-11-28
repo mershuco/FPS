@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { Robot, Effects, weaponModel, type BossPattern } from './actors'
-import { applyDamage, reload, Run, weapons, type Settings, type Weapon } from './state'
+import { applyDamage, bossCoverStage, MAX_SHIELD, reload, Run, weapons, type Settings, type Weapon } from './state'
 import { bossBays, DRONE_HEIGHT, Facility, mat, spawns, zones, type EnemyKind, type Solid } from './world'
 import { Sound } from './sound'
 import { CoverRocket, EnemyBolts, GroundWarnings, boltSpeed, type BoltKind } from './projectiles'
@@ -10,7 +10,6 @@ import { RobotNavigation } from './navigation'
 const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a))
 const EYE = 1.66
 const CROUCH = 1.06
-const coverThresholds = [.75, .25]
 const rocketRadius = 2.7
 const bossAttacks = {
   burst: { charge: .67, shots: 5, interval: .13, name: '집중 점사' },
@@ -24,6 +23,7 @@ const phaseOne: BossPattern[] = ['burst', 'sweep', 'fan']
 const phaseTwo: BossPattern[] = ['seekers', 'zones', 'fan', 'sweep', 'burst']
 type Input = { x: number; z: number; sprint: boolean; crouch: boolean; aim: boolean; fire: boolean; click: boolean }
 type Target = { label: string; use: () => void }
+type Reinforcement = { kind: EnemyKind; x: number; z: number; entryX: number; readyAt: number }
 export class Game {
   scene = new T.Scene()
   camera = new T.PerspectiveCamera(76, 1, .035, 68)
@@ -74,6 +74,8 @@ export class Game {
   relayOnline = false
   bossPhase: 1 | 2 = 1
   phaseUntil = 0
+  lastWaveCalled = false
+  pendingReinforcements: Reinforcement[] = []
   flashlight = new T.SpotLight(0xe3ffee, 19, 18, .31, .42, 1.3)
   raycaster = new T.Raycaster()
   zone = 0
@@ -124,6 +126,7 @@ export class Game {
     this.noticeUntil = this.bobClock = this.footstep = this.zone = this.metZone = this.speed = 0
     this.damagedAt = -10; this.notice = ''; this.prompt = null; this.panelUnlocked = this.relayOnline = this.reloadTip = false
     this.bossPhase = 1; this.phaseUntil = 0; this.rocket.reset(); this.rocketCharge = null; this.rocketUsed.clear()
+    this.lastWaveCalled = false; this.pendingReinforcements.length = 0
     this.flashlight.intensity = 0; this.lastTimer = 300
     this.updateCamera()
     this.updateGear(1, false, false)
@@ -290,10 +293,18 @@ export class Game {
       this.sound.grit(620, .34, .22)
       if (Math.random() < .3) this.level.dropHealth(bot.group.position.x, bot.group.position.z)
       if (bot.kind === 'boss') {
-        this.warnings.reset(); this.rocket.reset(); this.rocketCharge = null
+        this.warnings.reset(); this.rocket.reset(); this.rocketCharge = null; this.pendingReinforcements.length = 0
         this.openDoor(4); this.say('중앙 경비체 파괴 · 비상 탈출실 개방', 4)
       }
-    } else if (bot.kind === 'boss' && bot.hp <= bot.spec.hp / 2 && this.bossPhase === 1) this.startPhaseTwo()
+    } else if (bot.kind === 'boss') {
+      const stage = bossCoverStage(bot.hp, bot.spec.hp)
+      if (stage !== null && stage <= .5 && this.bossPhase === 1) this.startPhaseTwo()
+      if (stage === .25 && !this.lastWaveCalled) {
+        this.lastWaveCalled = true
+        this.queueReinforcements(.47, 8.55)
+        this.say('최종 증원 · 강화 로봇 6기 접근', 4.5)
+      }
+    }
   }
   startPhaseTwo() {
     this.bossPhase = 2
@@ -301,25 +312,37 @@ export class Game {
     this.boss.attack = 'idle'; this.boss.open = false; this.boss.cycle = 0; this.boss.next = this.phaseUntil
     if (!this.rocketCharge && !this.rocket.active) this.warnings.reset()
     for (const shutter of this.level.sideShutters) shutter.opened = true
-    for (const { side, x, z } of bossBays) {
-      const third = side < 0 ? 'drone' : 'sentinel'
-      const squad = [
-        this.spawn('runner', x + side * 1.44, z + 1.04, 4, true),
-        this.spawn('guard', x + side * 1.92, z, 4, true),
-        this.spawn(third, x + side * 2.4, z - 1.02, 4, true),
-      ]
-      squad.forEach((bot, index) => {
-        if (bot.kind === 'drone') {
-          bot.group.position.y = 2.2
-          bot.group.updateMatrixWorld(true)
-        }
-        bot.entryX = side * 8.4
-        bot.readyAt = this.run.stats.time + 1.03 + index * .42
-        this.alert(bot)
-      })
-    }
+    this.queueReinforcements(1.03, 7.45)
     this.sound.grit(440, .46, .28); this.sound.tone(110, 278, .55, .19, 'triangle')
     this.say('2페이즈 · 양쪽 격납실 개방 · 강화 증원 6기 접근', 4.5)
+  }
+  queueReinforcements(delay: number, entryDepth: number) {
+    const readyAt = this.run.stats.time + delay
+    for (const { side, x, z } of bossBays) {
+      this.pendingReinforcements.push(
+        { kind: 'runner', x: x + side * 1.44, z: z + 1.04, entryX: side * entryDepth, readyAt },
+        { kind: 'guard', x: x + side * 1.92, z, entryX: side * entryDepth, readyAt: readyAt + .42 },
+        { kind: side < 0 ? 'drone' : 'sentinel', x: x + side * 2.4, z: z - 1.02, entryX: side * entryDepth, readyAt: readyAt + .84 },
+      )
+    }
+    this.releaseReinforcements()
+  }
+  releaseReinforcements() {
+    this.pendingReinforcements = this.pendingReinforcements.filter(({ kind, x, z, entryX, readyAt }) => {
+      // Leave the spawn point available when an earlier wave is still stepping out.
+      const occupied = this.bots.some(bot => bot.hp > 0 &&
+        Math.hypot(x - bot.group.position.x, z - bot.group.position.z) < bot.spec.radius + .55)
+      if (occupied || Math.hypot(x - this.position.x, z - this.position.z) < .85) return true
+      const bot = this.spawn(kind, x, z, 4, true)
+      if (kind === 'drone') {
+        bot.group.position.y = 2.2
+        bot.group.updateMatrixWorld(true)
+      }
+      bot.entryX = entryX
+      bot.readyAt = Math.max(readyAt, this.run.stats.time + .2)
+      this.alert(bot)
+      return false
+    })
   }
   alert(bot: Robot) {
     if (bot.hp <= 0) return
@@ -423,6 +446,7 @@ export class Game {
       const angle = desired + offset
       const x = pos.x + Math.sin(angle) * speed * dt, z = pos.z + Math.cos(angle) * speed * dt
       if (z >= zone.near - .42 || z <= zone.far + .4) continue
+      if (bot.reinforced && bot.entryX === null && Math.abs(x) + radius >= zone.width / 2 - .16) continue
       if (keepDistance && Math.hypot(x - this.position.x, z - this.position.z) < spacing) continue
       if (this.level.blocked(x, z, pos.y + .02, height, radius)) continue
       if (this.bots.some(other => other !== bot && other.hp > 0 &&
@@ -518,10 +542,9 @@ export class Game {
       return true
     }
     if (this.rocket.active) return true
-    if (this.zone !== 4 || !boss.alerted || now < this.phaseUntil) return false
-    const hp = boss.hp / boss.spec.hp
-    const stage = coverThresholds.find(limit => hp <= limit && hp >= limit - .15 && !this.rocketUsed.has(limit))
-    if (stage === undefined) return false
+    if (this.zone !== 4 || !boss.alerted) return false
+    const stage = bossCoverStage(boss.hp, boss.spec.hp)
+    if (stage === null || this.rocketUsed.has(stage)) return false
     const target = this.position.clone().add(new T.Vector3(0, this.eye * .73, 0))
     const direction = target.sub(from)
     const range = direction.length()
@@ -570,7 +593,7 @@ export class Game {
     bot.open = bot.kind === 'boss'
     const time = bot.kind === 'boss' ? (this.bossPhase === 2 ? 1.11 : 1.47) :
       bot.kind === 'runner' ? 1.1 : bot.kind === 'turret' ? 1.83 : 1.35 + (bot.variation + 1) * .28
-    bot.next = this.run.stats.time + time
+    bot.next = this.run.stats.time + time * (bot.reinforced ? .82 : 1)
   }
   fireBossVolley(bot: Robot, heading: number) {
     const second = this.bossPhase === 2
@@ -602,15 +625,16 @@ export class Game {
     if (bot.entryX !== null) {
       bot.yaw = Math.sign(bot.entryX - p.x) * Math.PI / 2
       const moving = now >= bot.readyAt && this.robotMove(bot, bot.entryX - p.x, 0, bot.spec.speed, dt)
-      if (Math.abs(bot.entryX - p.x) < .24) { bot.entryX = null; bot.readyAt = now + .45 }
+      if (Math.abs(bot.entryX - p.x) < .24) {
+        bot.entryX = null; bot.readyAt = now + .39
+      }
       bot.animate(dt, moving); bot.group.updateMatrixWorld(true)
       return
     }
     const adjacent = Math.abs(bot.zone - this.zone) === 1
     const connected = adjacent && this.level.doors[Math.min(bot.zone, this.zone)].released
     const waitingForDoor = bot.zone > 0 && !this.level.doors[bot.zone - 1].released
-    const phaseWaiting = bot.kind === 'boss' && now < this.phaseUntil && !this.rocketCharge && !this.rocket.active
-    if (waitingForDoor || (bot.zone !== this.zone && !connected) || now < bot.readyAt || phaseWaiting) {
+    if (waitingForDoor || (bot.zone !== this.zone && !connected) || now < bot.readyAt) {
       bot.animate(dt, false); bot.group.updateMatrixWorld(true)
       return
     }
@@ -619,7 +643,13 @@ export class Game {
       const height = T.MathUtils.damp(p.y, goal, 4.5, dt)
       if (!this.level.blocked(p.x, p.z, height, bot.spec.height, bot.spec.radius)) p.y = height
     }
-    if (bot.kind === 'boss' && this.stepCoverAttack(dt)) return
+    if (bot.kind === 'boss') {
+      if (this.stepCoverAttack(dt)) return
+      if (now < this.phaseUntil) {
+        bot.animate(dt, false); bot.group.updateMatrixWorld(true)
+        return
+      }
+    }
     const view = bot.kind === 'runner' ? .52 : bot.kind === 'boss' ? 2.4 : bot.kind === 'drone' ? .29 : 1.58
     const visible = distance < 19.5 && this.canSee(new T.Vector3(p.x, p.y + view, p.z), this.camera.position)
     if (visible) {
@@ -639,7 +669,7 @@ export class Game {
       }
     } else if (bot.attack === 'charge' && now >= bot.next) {
       if (bot.kind === 'runner') {
-        if (distance < 1.78 && Math.abs(angleDiff(bot.aim, heading)) < .85 && this.position.y < .64 && visible) this.hurt(bot.reinforced ? 27 : 22, p)
+        if (distance < 1.78 && Math.abs(angleDiff(bot.aim, heading)) < .85 && this.position.y < .64 && visible) this.hurt(bot.attackDamage(22), p)
         this.recover(bot)
       } else if (bot.kind === 'boss' && !bossAttacks[bot.pattern].shots) {
         let damaged = false
@@ -663,12 +693,15 @@ export class Game {
       else if (visible) {
         const heavy = bot.kind === 'sentinel'
         const damage = heavy ? 18 : bot.kind === 'turret' ? 14 : bot.kind === 'drone' ? 12 : 11
-        this.enemyShot(bot, heavy ? 'heavy' : 'standard', bot.reinforced ? Math.ceil(damage * 1.2) : damage,
+        this.enemyShot(bot, heavy ? 'heavy' : 'standard', bot.attackDamage(damage),
           undefined, .14 + distance * .013 + this.speed * .027)
       }
       bot.burst--
       if (!bot.burst) this.recover(bot)
-      else bot.next = now + (bot.kind === 'boss' ? bossAttacks[bot.pattern].interval : bot.kind === 'sentinel' ? .22 : .17)
+      else {
+        const interval = bot.kind === 'boss' ? bossAttacks[bot.pattern].interval : bot.kind === 'sentinel' ? .22 : .17
+        bot.next = now + interval * (bot.reinforced ? .78 : 1)
+      }
     }
     if (bot.attack === 'recover' && now >= bot.next) {
       bot.open = false; bot.attack = 'idle'
@@ -715,6 +748,7 @@ export class Game {
     this.updateGear(dt, input.aim && !sprint && !this.reloadTime && !this.equipTime, sprint)
     this.updateCamera()
     if (this.equipped === 0 ? input.fire || input.click : input.click) this.fire()
+    if (this.pendingReinforcements.length) this.releaseReinforcements()
     for (const bot of this.bots) {
       if (!this.run.active) break
       this.stepRobot(bot, dt)
@@ -726,7 +760,7 @@ export class Game {
     })
     this.rocket.step(dt, this.level, (point, solid) => this.blastCover(point, solid))
     this.warnings.pulse(this.run.stats.time)
-    if (this.run.stats.time - this.damagedAt >= 4) this.run.shield = Math.min(75, this.run.shield + 18 * dt)
+    if (this.run.stats.time - this.damagedAt >= 4) this.run.shield = Math.min(MAX_SHIELD, this.run.shield + 18 * dt)
     this.effects.step(dt); this.collect(); this.prompt = this.getTarget()
     const switchReady = this.zone === 2 && !this.panelUnlocked && !this.living(2)
     this.guide.update(this.position, switchReady ? (this.relayOnline ? this.level.panel : this.level.relay) : null)
