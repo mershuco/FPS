@@ -3,10 +3,11 @@ import { mat, type Facility } from './world'
 
 export type BoltKind = 'standard' | 'heavy' | 'seeking'
 const styles = {
-  standard: { speed: 15.5, length: .43, size: .047, color: mat.amber, steer: 0 },
-  heavy: { speed: 12.4, length: .56, size: .071, color: mat.red, steer: 0 },
-  seeking: { speed: 8.6, length: .48, size: .091, color: mat.cyan, steer: 1.06 },
+  standard: { speed: 21, length: .62, size: .047, color: mat.amber, steer: 0 },
+  heavy: { speed: 17.5, length: .75, size: .071, color: mat.red, steer: 0 },
+  seeking: { speed: 11.5, length: .61, size: .091, color: mat.cyan, steer: 1.06 },
 }
+export const boltSpeed = (kind: BoltKind) => styles[kind].speed
 const geometry = new T.CylinderGeometry(.43, 1, 1, 6)
 const TIP = new T.Vector3(0, -1, 0)
 const hull = new T.Box3()

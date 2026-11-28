@@ -6,13 +6,16 @@ const sphere = new T.SphereGeometry(1, 8, 5)
 const outline = new T.MeshBasicMaterial({
   color: 0xb8e1d7, side: T.BackSide, opacity: .33, transparent: true, depthWrite: false,
 })
+const reinforcedOutline = new T.MeshBasicMaterial({
+  color: 0xffc785, side: T.BackSide, opacity: .48, transparent: true, depthWrite: false,
+})
 const specs = {
   guard: { hp: 60, height: 1.92, radius: .32, speed: 2.2 },
   runner: { hp: 40, height: .89, radius: .34, speed: 4.6 },
   turret: { hp: 90, height: 1.6, radius: .34, speed: 0 },
   drone: { hp: 66, height: .62, radius: .55, speed: 3.05 },
   sentinel: { hp: 152, height: 2.13, radius: .46, speed: 1.75 },
-  boss: { hp: 1320, height: 3.26, radius: .69, speed: 1.62 },
+  boss: { hp: 900, height: 3.26, radius: .69, speed: 1.62 },
 }
 export type Attack = 'idle' | 'charge' | 'fire' | 'recover'
 export type BossPattern = 'burst' | 'sweep' | 'stomp' | 'fan' | 'seekers' | 'zones'
@@ -32,7 +35,7 @@ export class Robot {
   burst = 0
   yaw = Math.PI
   aim = Math.PI
-  seen = false
+  alerted = false
   readyAt = 0
   readonly variation: number
   entryX: number | null = null
@@ -41,8 +44,9 @@ export class Robot {
   deadTime = 0
   stride = 0
   open = false
-  constructor(public kind: EnemyKind, x: number, z: number, public zone: number) {
-    this.spec = specs[kind]
+  constructor(public kind: EnemyKind, x: number, z: number, public zone: number, readonly reinforced = false) {
+    const base = specs[kind]
+    this.spec = reinforced ? { ...base, hp: Math.ceil(base.hp * 1.35), speed: base.speed * 1.14 } : base
     this.hp = this.spec.hp
     this.group.position.set(x, kind === 'drone' ? DRONE_HEIGHT : 0, z)
     this.variation = Math.sin(x * 17.29 + z * 3.18)
@@ -62,7 +66,7 @@ export class Robot {
     piece.userData.robot = this
     this.targets.push(piece)
     if (Math.min(w, h, d) >= .09) {
-      const shell = new T.Mesh(piece.geometry, outline)
+      const shell = new T.Mesh(piece.geometry, this.reinforced ? reinforcedOutline : outline)
       const edge = this.kind === 'boss' ? .024 : .029
       shell.scale.set(1 + edge / w, 1 + edge / h, 1 + edge / d)
       piece.add(shell)
@@ -155,7 +159,7 @@ export class Robot {
       const angle = moving ? Math.sin(this.stride + i * Math.PI) * .37 : 0
       joint.rotation.x += (angle - joint.rotation.x) * Math.min(1, dt * 14)
     }
-    this.core.material = this.open ? mat.cyan : this.attack === 'charge' ? mat.amber : this.kind === 'boss' ? mat.dim : mat.red
+    this.core.material = this.open ? mat.cyan : this.attack === 'charge' ? mat.amber : this.kind === 'boss' ? mat.dim : this.reinforced ? mat.white : mat.red
     for (const rotor of this.rotors) rotor.rotation.y += dt * 31
   }
 }
