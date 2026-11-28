@@ -1,16 +1,15 @@
 export const weapons = [
-  { name: '돌격소총', damage: 22, interval: .1, capacity: 24, reserve: 96, max: 144, reload: 1.8, emptyReload: 2.25, swap: .35, ads: .18 },
-  { name: '권총', damage: 34, interval: .25, capacity: 12, reserve: 36, max: 60, reload: 1.35, emptyReload: 1.65, swap: .23, ads: .13 },
+  { name: '돌격소총', damage: 22, interval: .1, capacity: 24, reload: 1.8, emptyReload: 2.25, swap: .35, ads: .18 },
+  { name: '권총', damage: 34, interval: .25, capacity: 12, reload: 1.35, emptyReload: 1.65, swap: .23, ads: .13 },
 ] as const
 
 export type Weapon = 0 | 1
-export type Ammo = { mag: number; reserve: number }
-export const freshAmmo = (): Ammo[] => weapons.map(w => ({ mag: w.capacity, reserve: w.reserve }))
+export type Ammo = { mag: number }
+export const freshAmmo = (): Ammo[] => weapons.map(w => ({ mag: w.capacity }))
 export function reload(ammo: Ammo, weapon: Weapon) {
-  const amount = Math.min(weapons[weapon].capacity - ammo.mag, ammo.reserve)
-  ammo.mag += amount
-  ammo.reserve -= amount
+  ammo.mag = weapons[weapon].capacity
 }
+export const BEST_TIME_KEY = 'cooling-best-v2'
 export function applyDamage(vitals: { hp: number; shield: number }, damage: number) {
   const absorbed = Math.min(vitals.shield, damage)
   vitals.shield -= absorbed
@@ -70,7 +69,7 @@ export function save(key: string, val: unknown) {
 }
 export function bestTime(): number | null {
   try {
-    const n = JSON.parse(localStorage.getItem('cooling-best') ?? 'null')
+    const n = JSON.parse(localStorage.getItem(BEST_TIME_KEY) ?? 'null')
     return typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 300 ? n : null
   } catch { return null }
 }

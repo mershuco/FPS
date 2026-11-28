@@ -1,34 +1,41 @@
 import * as T from 'three'
-import { box, mat, type EnemyKind } from './world'
+import { box, DRONE_HEIGHT, mat, type EnemyKind } from './world'
 import type { Weapon } from './state'
 
 const sphere = new T.SphereGeometry(1, 8, 5)
-const ring = new T.RingGeometry(3.25, 3.42, 40)
+const outline = new T.MeshBasicMaterial({
+  color: 0xb8e1d7, side: T.BackSide, opacity: .33, transparent: true, depthWrite: false,
+})
 const specs = {
   guard: { hp: 60, height: 1.92, radius: .32, speed: 2.2 },
   runner: { hp: 40, height: .89, radius: .34, speed: 4.6 },
   turret: { hp: 90, height: 1.6, radius: .34, speed: 0 },
-  boss: { hp: 900, height: 3.26, radius: .69, speed: 1.32 },
+  drone: { hp: 66, height: .62, radius: .55, speed: 3.05 },
+  sentinel: { hp: 152, height: 2.13, radius: .46, speed: 1.75 },
+  boss: { hp: 1320, height: 3.26, radius: .69, speed: 1.62 },
 }
 export type Attack = 'idle' | 'charge' | 'fire' | 'recover'
+export type BossPattern = 'burst' | 'sweep' | 'stomp' | 'fan' | 'seekers' | 'zones'
 
 export class Robot {
   group = new T.Group()
   joints: T.Group[] = []
   core!: T.Mesh
   targets: T.Mesh[] = []
-  shockRing?: T.Mesh
+  rotors: T.Group[] = []
   readonly spec
   hp: number
   attack: Attack = 'idle'
   next = 0
-  left = 0
-  pattern = 0
+  pattern: BossPattern = 'burst'
   cycle = 0
   burst = 0
   yaw = Math.PI
   aim = Math.PI
   seen = false
+  readyAt = 0
+  readonly variation: number
+  entryX: number | null = null
   known = new T.Vector3()
   recoil = 0
   deadTime = 0
@@ -37,11 +44,16 @@ export class Robot {
   constructor(public kind: EnemyKind, x: number, z: number, public zone: number) {
     this.spec = specs[kind]
     this.hp = this.spec.hp
-    this.group.position.set(x, 0, z)
+    this.group.position.set(x, kind === 'drone' ? DRONE_HEIGHT : 0, z)
+    this.variation = Math.sin(x * 17.29 + z * 3.18)
     this.known.copy(this.group.position)
     if (kind === 'runner') this.runner()
     else if (kind === 'turret') this.turret()
-    else this.humanoid(kind === 'boss')
+    else if (kind === 'drone') this.drone()
+    else {
+      this.humanoid(kind === 'boss')
+      if (kind === 'sentinel') this.armor()
+    }
     this.group.rotation.y = this.yaw
   }
   part(m: T.Material, x: number, y: number, z: number, w: number, h: number, d: number, weak = false, parent = this.group) {
@@ -49,6 +61,12 @@ export class Robot {
     piece.userData.weak = weak
     piece.userData.robot = this
     this.targets.push(piece)
+    if (Math.min(w, h, d) >= .09) {
+      const shell = new T.Mesh(piece.geometry, outline)
+      const edge = this.kind === 'boss' ? .024 : .029
+      shell.scale.set(1 + edge / w, 1 + edge / h, 1 + edge / d)
+      piece.add(shell)
+    }
     return piece
   }
   humanoid(boss: boolean) {
@@ -60,9 +78,7 @@ export class Robot {
       this.core = this.part(mat.dim, 0, 1.32, .302, .27, .31, .13, true)
       this.part(mat.yellow, -.227, 1.34, .273, .145, .33, .12)
       this.part(mat.yellow, .227, 1.34, .273, .145, .33, .12)
-      this.shockRing = new T.Mesh(ring, new T.MeshBasicMaterial({ color: 0xff9054, side: T.DoubleSide, transparent: true, opacity: .52, depthWrite: false }))
-      this.shockRing.rotation.x = -Math.PI / 2; this.shockRing.position.y = .014; this.shockRing.scale.setScalar(1 / scale); this.shockRing.visible = false
-      this.group.add(this.shockRing)
+
     }
     const head = this.part(mat.dark, 0, 1.78, .018, .38, .28, .34, !boss)
     const lens = this.part(mat.red, 0, 1.8, .198, .28, .079, .045, !boss)
@@ -94,6 +110,26 @@ export class Robot {
       this.part(mat.dark, side * .21, -.28, .07, .12, .36, .15, false, leg).rotation.x = -.39
     }
   }
+  drone() {
+    this.part(mat.dark, 0, .24, 0, .65, .43, .71)
+    this.part(mat.steel, 0, .43, -.07, .53, .21, .46)
+    this.core = this.part(mat.red, 0, .29, .366, .25, .126, .048, true)
+    for (const side of [-1, 1]) {
+      this.part(mat.steel, side * .44, .25, -.045, .42, .13, .18)
+      this.part(mat.yellow, side * .62, .23, -.045, .27, .20, .29)
+      this.part(mat.cyan, side * .61, .099, -.045, .13, .045, .14)
+      const rotor = new T.Group(); rotor.position.set(side * .64, .377, -.045)
+      box(rotor, mat.trim, 0, 0, 0, .45, .024, .075)
+      box(rotor, mat.trim, 0, 0, 0, .075, .024, .45)
+      this.group.add(rotor); this.rotors.push(rotor)
+    }
+  }
+  armor() {
+    this.part(mat.steel, -.38, 1.29, .23, .36, .57, .29)
+    this.part(mat.steel, .38, 1.29, .19, .31, .57, .23)
+    this.part(mat.hazard, 0, 1.1, .27, .46, .17, .08)
+    this.part(mat.yellow, 0, 1.94, .05, .45, .14, .31)
+  }
   turret() {
     this.part(mat.trim, 0, .61, 0, .47, 1.23, .42)
     this.part(mat.steel, 0, 1.35, 0, .59, .44, .43)
@@ -104,8 +140,8 @@ export class Robot {
   animate(dt: number, moving: boolean) {
     if (this.hp <= 0) {
       this.deadTime += dt; this.group.rotation.z = Math.min(1.35, this.deadTime * 2.55)
-      this.group.position.y = -Math.min(.55, this.deadTime * .75)
-      if (this.shockRing) this.shockRing.visible = false
+      if (this.kind === 'drone') this.group.position.y = Math.max(-.13, this.group.position.y - dt * 4.8)
+      else this.group.position.y = -Math.min(.55, this.deadTime * .75)
       if (this.deadTime > 3.5) this.group.visible = false
       return
     }
@@ -120,7 +156,7 @@ export class Robot {
       joint.rotation.x += (angle - joint.rotation.x) * Math.min(1, dt * 14)
     }
     this.core.material = this.open ? mat.cyan : this.attack === 'charge' ? mat.amber : this.kind === 'boss' ? mat.dim : mat.red
-    if (this.shockRing) this.shockRing.visible = this.attack === 'charge' && this.pattern === 2
+    for (const rotor of this.rotors) rotor.rotation.y += dt * 31
   }
 }
 

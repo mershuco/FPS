@@ -1,7 +1,8 @@
 import './style.css'
 import { Game } from './game'
+import { PointerMotion } from './pointer'
 import { zones } from './world'
-import { actions, bestTime, bindings, clock, defaults, keyLabel, readSettings, save, weapons, type Action, type Outcome, type Settings } from './state'
+import { actions, BEST_TIME_KEY, bestTime, bindings, clock, defaults, keyLabel, readSettings, save, weapons, type Action, type Outcome, type Settings } from './state'
 
 function byId<T extends HTMLElement = HTMLElement>(id: string) { return document.getElementById(id) as T }
 const overlay = byId('overlay')
@@ -23,6 +24,7 @@ let remap: Action | null = null
 let ended = false
 let lastHud = 0
 const pressed = new Set<string>()
+const pointer = new PointerMotion()
 
 function open(menuName: Menu) {
   menu = menuName
@@ -39,7 +41,7 @@ function open(menuName: Menu) {
   if (menuName === 'controls') renderControls()
 }
 function clearInput() {
-  pressed.clear(); fire = aim = click = crouch = false
+  pressed.clear(); pointer.clear(); fire = aim = click = crouch = false
 }
 function pause(message = '계속하기를 눌러 마우스를 다시 고정하세요.') {
   if (!game || (!game.run.active && !pendingLock)) return
@@ -67,10 +69,18 @@ function requestLock(fresh: boolean) {
   pendingLock = true
   const id = ++requestId
   void game.sound.unlock()
-  try {
-    const request = game.renderer.domElement.requestPointerLock()
-    if (request) void request.catch(() => lockFailure(id))
-  } catch { lockFailure(id) }
+  const canvas = game.renderer.domElement
+  void (async () => {
+    try {
+      await canvas.requestPointerLock({ unadjustedMovement: true })
+    } catch (error) {
+      if (!pendingLock || id !== requestId) return
+      if (error instanceof DOMException && error.name === 'NotSupportedError') {
+        try { await canvas.requestPointerLock(); return } catch { /* Fall through to the retry prompt. */ }
+      }
+      lockFailure(id)
+    }
+  })()
   window.setTimeout(() => lockFailure(id), 1250)
 }
 document.addEventListener('pointerlockchange', () => {
@@ -78,17 +88,19 @@ document.addEventListener('pointerlockchange', () => {
   if (document.pointerLockElement === game.renderer.domElement) {
     if (!pendingLock || document.hidden) { document.exitPointerLock(); return }
     pendingLock = false; started = true
-    game.run.active = true; game.sound.running(true); clearInput()
+    game.run.active = true; game.sound.running(true); clearInput(); pointer.locked(performance.now())
     overlay.hidden = true; hud.hidden = false; renderHud()
   } else if (game.run.active) pause()
 })
-document.addEventListener('pointerlockerror', () => lockFailure())
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause('탭 전환으로 일시정지되었습니다.') })
 window.addEventListener('blur', () => { if (game?.run.active) pause() })
 window.addEventListener('resize', () => game?.resize())
 document.addEventListener('fullscreenchange', () => game?.resize())
 document.addEventListener('contextmenu', event => event.preventDefault())
-document.addEventListener('mousemove', event => { if (game?.run.active) game.look(event.movementX, event.movementY) })
+document.addEventListener('mousemove', event => {
+  if (!game?.run.active || document.pointerLockElement !== game.renderer.domElement) return
+  if (pointer.accepts(event.movementX, event.movementY, performance.now())) game.look(event.movementX, event.movementY)
+})
 document.addEventListener('mousedown', event => {
   if (!game?.run.active) return
   if (event.button === 0) { fire = true; click = true }
@@ -247,10 +259,13 @@ function renderHud() {
   text('hp', Math.ceil(run.hp)); bar('hp-bar', run.hp / 100)
   text('shield', Math.ceil(run.shield)); bar('shield-bar', run.shield / 75)
   text('weapon-name', weapons[equipped].name)
-  text('ammo', run.ammo[equipped].mag); text('reserve', ' / ' + run.ammo[equipped].reserve)
+  text('ammo', run.ammo[equipped].mag); text('reserve', ' / ∞')
   text('weapon-state', game.reloadTime > 0 ? '재장전 중' : game.equipTime > 0 ? '무기 교체 중' : '')
   byId('boss').hidden = game.zone !== 4 || game.boss.hp <= 0
-  bar('boss-bar', game.boss.hp / 900)
+  text('boss-label', '중앙 경비체 · ' + (game.bossPhase === 2 ? '2페이즈' : '1페이즈'))
+  byId('boss').classList.toggle('phase-two', game.bossPhase === 2)
+  text('boss-cue', game.bossCue)
+  bar('boss-bar', game.boss.hp / game.boss.spec.hp)
   const prompt = byId('prompt')
   prompt.hidden = !game.prompt
   if (game.prompt) { text('interact-key', keyLabel(settings.keys.interact)); prompt.querySelector('b')!.textContent = game.prompt.label }
@@ -267,7 +282,7 @@ function showOutcome(outcome: Outcome) {
   const escaped = outcome === 'escaped'
   const record = bestTime()
   const best = escaped && (record === null || stats.time < record)
-  if (best) save('cooling-best', stats.time)
+  if (best) save(BEST_TIME_KEY, stats.time)
   text('result-label', best ? '최고 기록 경신' : escaped ? '임무 완료' : '임무 중단')
   text('result-title', escaped ? '탈출 성공' : '임무 실패')
   const pairs: [string, string | number][] = escaped

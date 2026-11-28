@@ -1,14 +1,35 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { applyDamage, clock, reload, Run } from '../src/state.ts'
+import { PointerMotion } from '../src/pointer.ts'
 
-test('reload transfers only available rounds and keeps ammunition independent', () => {
+test('spare magazines are unlimited and each weapon retains its own magazine', () => {
   const { ammo } = new Run()
-  ammo[0] = { mag: 12, reserve: 3 }
+  for (let i = 0; i < 200; i++) {
+    ammo[0].mag = 0
+    reload(ammo[0], 0)
+    assert.equal(ammo[0].mag, 24)
+  }
+  ammo[1].mag = 3
   reload(ammo[0], 0)
-  assert.deepEqual(ammo, [{ mag: 15, reserve: 0 }, { mag: 12, reserve: 36 }])
-  reload(ammo[0], 0)
-  assert.equal(ammo[0].mag + ammo[0].reserve, 15)
+  assert.equal(ammo[1].mag, 3)
+  reload(ammo[1], 1)
+  assert.equal(ammo[1].mag, 12)
+})
+
+test('pointer lock rejects recentering and invalid samples while preserving ordinary motion', () => {
+  const motion = new PointerMotion()
+  assert.equal(motion.accepts(18, -3, 10), false)
+  motion.locked(100)
+  assert.equal(motion.accepts(17, 6, 120), false)
+  assert.equal(motion.accepts(900, -100, 150), false)
+  assert.equal(motion.accepts(Infinity, 0, 150), false)
+  assert.equal(motion.accepts(144, -64, 150), true)
+  assert.equal(motion.accepts(-6, 3, 151), true)
+  motion.clear()
+  assert.equal(motion.accepts(18, -3, 170), false)
+  motion.locked(200)
+  assert.equal(motion.accepts(1, 0, 246), true)
 })
 
 test('shield absorbs damage first and health cannot become negative', () => {

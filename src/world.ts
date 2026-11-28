@@ -4,23 +4,29 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 const cube = new T.BoxGeometry(1, 1, 1)
 const tube = new T.CylinderGeometry(1, 1, 1, 16)
 export type Solid = { mesh: T.Mesh; bounds: T.Box3 }
-export type Door = { mesh: T.Group; solid: Solid; z: number; opened: boolean; height: number; name: string }
-export type EnemyKind = 'guard' | 'runner' | 'turret' | 'boss'
+type Shutter = { mesh: T.Group; solid: Solid; opened: boolean; travel: number; pace: number }
+export type Door = Shutter & { z: number; name: string }
+export type EnemyKind = 'guard' | 'runner' | 'turret' | 'drone' | 'sentinel' | 'boss'
+export const bossBays = [-1, 1].map(side => ({ side, x: side * 9.5, z: side < 0 ? -64.7 : -65.8 }))
+export const DRONE_HEIGHT = 2.58
 export type Zone = { label: string; near: number; far: number; width: number }
 export const zones: Zone[] = [
   { label: '진입실', near: 3, far: -7, width: 8 },
   { label: '제1 냉각실', near: -7, far: -21, width: 12 },
   { label: '중앙 냉각실', near: -21, far: -41, width: 18 },
-  { label: '정비 통로', near: -41, far: -51, width: 4.4 },
+  { label: '정비 통로', near: -41, far: -51, width: 7.2 },
   { label: '최종 제어실', near: -51, far: -73, width: 19 },
   { label: '비상 탈출실', near: -73, far: -80, width: 6 },
 ]
 export const spawns: [EnemyKind, number, number, number][] = [
-  ['guard', -3.7, -14, 1], ['guard', 3.8, -17.5, 1],
-  ['guard', -5.8, -29.5, 2], ['guard', 4.3, -32, 2], ['guard', -.9, -37.5, 2],
-  ['runner', -2.7, -33, 2], ['runner', 2.8, -37, 2],
-  ['runner', -.9, -45.4, 3], ['runner', 1.0, -48.8, 3], ['turret', 1.57, -49.3, 3],
-  ['boss', 0, -65, 4],
+  ['guard', -4.1, -15.2, 1], ['guard', 4.1, -18.1, 1],
+  ['runner', -1.25, -18.2, 1], ['drone', 1.15, -18.4, 1],
+  ['guard', -6.1, -30.2, 2], ['guard', 4.35, -31.3, 2], ['guard', -1.65, -36.85, 2],
+  ['runner', -2.8, -33.6, 2], ['runner', 5.4, -34.7, 2],
+  ['drone', 3.05, -34.6, 2], ['drone', -5.1, -37.7, 2], ['sentinel', .9, -39.15, 2],
+  ['runner', -1.8, -46.2, 3], ['guard', 2.25, -48.35, 3],
+  ['drone', -1.45, -48.8, 3], ['turret', -2.7, -49.6, 3],
+  ['boss', 0, -66.6, 4],
 ]
 
 function texture(color: number, kind: 'metal' | 'floor' | 'hazard' = 'metal') {
@@ -93,12 +99,15 @@ export class Facility {
   group = new T.Group()
   solids: Solid[] = []
   doors: Door[] = []
+  sideShutters: Shutter[] = []
   lights: T.PointLight[] = []
   panel = new T.Vector3(2.65, 1.25, -38.32)
   exit = new T.Vector3(0, 1.15, -78.05)
-  panelLamp!: T.Mesh
-  exitLamp!: T.Mesh
-  pickups: { mesh: T.Group; contents: number[]; remaining: number[] }[] = []
+  relay = new T.Vector3(-5.25, 1.25, -32)
+  panelLamp: T.Mesh
+  relayLamp: T.Mesh
+  exitLamp: T.Mesh
+  pickups: T.Group[] = []
   constructor() {
     for (const room of zones) this.room(room)
     this.solid(mat.wall, 0, 2.5, 3.15, 8.3, 5, .3)
@@ -109,26 +118,31 @@ export class Facility {
     this.portal(-51, 19, '최종 제어실', '04', '제어실 진입')
     this.portal(-73, 19, '비상 탈출실', '05', '탈출실 개방')
 
+    for (const bay of bossBays) this.reinforcementBay(bay.side, bay.x, bay.z)
+    this.divider(0, -11.05, 3.2, 2.6)
+    this.divider(-.25, -25.4, 3.4, 2.9)
+    this.divider(.85, -44.15, 2.2, 2.38)
+    this.divider(-1.35, -47.45, 1.7, 1.95)
+    this.divider(0, -54.5, 2.8, 2.65)
+    this.crate(2.1, -56.35, 1.5, 1.25)
     this.tank(-4.45, -17.6, 1, 3.65)
     this.tank(4.7, -19.4, .88, 3.6)
-    this.crate(-2.9, -12.3, 2.35, 1.2); this.crate(2.45, -15.2, 2, 1.3)
+    this.crate(-3.65, -13.1, 1.7, 1.2); this.crate(3.1, -15.2, 1.85, 1.3)
     this.tank(-6.25, -27.3, 1.33, 3.9)
     this.tank(5.4, -28.7, 1.35, 4.2)
     this.tank(-6.25, -35.3, 1.23, 3.95)
     this.tank(6.1, -36.1, 1.3, 3.95)
     this.crate(-3.75, -31.5, 2.1, 1.3); this.crate(4.1, -33.6, 2.3, 1.32)
     this.crate(-3.4, -38.7, 2.15, 1.4); this.crate(2.2, -25.75, 1.9, 1.32)
-    this.terminal(this.panel, false)
-    this.terminal(this.exit, true)
+    this.relayLamp = this.terminal(this.relay, mat.amber)
+    this.panelLamp = this.terminal(this.panel, mat.dim)
+    this.exitLamp = this.terminal(this.exit, mat.amber)
+    sign(this.group, '우회 전원', 'A', this.relay.x, 1.63, this.relay.z - .34, 1.31)
+    sign(this.group, '냉각 제어', 'B', this.panel.x, 1.63, this.panel.z - .34, 1.31)
     for (const [x, z] of [[-3.7, -58.3], [3.7, -58.3], [-4.8, -66.4], [4.8, -66.4]]) this.pillar(x, z)
     this.crate(-6.5, -62, 2.5, 1.4); this.crate(6.6, -62, 2.5, 1.4)
     this.crate(-5.6, -69.8, 2.5, 1.31); this.crate(5.6, -69.8, 2.5, 1.31)
     this.tank(-7.6, -70.3, .85, 3.2); this.tank(7.6, -70.3, .85, 3.2)
-    this.supply(2.1, -18.8, 0, 24, 12)
-    this.supply(-1.6, -38.3, 30, 24, 12)
-    this.supply(-1.5, -49.75, 30, 36, 12)
-    this.supply(5.4, -54.6, 30, 48, 24)
-    this.supply(-6.35, -68.6, 30, 48, 12)
 
     box(this.group, mat.dark, -2.75, 2.15, -6.81, 1.45, .9, .2)
     box(this.group, mat.water, -2.75, 2.15, -6.69, 1.19, .63, .12)
@@ -141,7 +155,7 @@ export class Facility {
     const batches = new Map<string, T.Mesh[]>()
     for (const child of [...this.group.children]) {
       if (!(child instanceof T.Mesh) || !(child.material instanceof T.Material) || !child.material.visible ||
-          child === this.panelLamp || child === this.exitLamp) continue
+          child === this.panelLamp || child === this.relayLamp || child === this.exitLamp) continue
       const room = zones.findIndex(zone => child.position.z <= zone.near && child.position.z > zone.far)
       const key = room + ':' + child.material.uuid
       const batch = batches.get(key) ?? []
@@ -174,11 +188,16 @@ export class Facility {
     this.solid(mat.dark, 0, -.15, z, width, .22, depth)
     this.solid(mat.ceiling, 0, 5.05, z, width, .16, depth)
     for (const side of [-1, 1]) {
-      this.solid(mat.wall, side * half, 2.5, z, .25, 5, depth)
-      box(this.group, mat.dark, side * (half - .2), .18, z, .32, .36, depth)
+      const bay = bossBays.find(item => item.x === side * half && item.z < near && item.z > far)
+      const segments = bay ? [[far, bay.z - 1.9], [bay.z + 1.9, near]] : [[far, near]]
+      for (const [from, to] of segments) {
+        const center = (from + to) / 2
+        this.solid(mat.wall, side * half, 2.5, center, .25, 5, to - from)
+        box(this.group, mat.dark, side * (half - .2), .18, center, .32, .36, to - from)
+        box(this.group, mat.trim, side * (half - .14), 1.52, center, .09, .045, to - from)
+      }
       box(this.group, mat.steel, side * (half - .19), 4.54, z, .17, .34, depth)
       box(this.group, mat.yellow, side * (half - .36), 4.54, z, .12, .11, depth)
-      box(this.group, mat.trim, side * (half - .14), 1.52, z, .09, .045, depth)
     }
     for (let x = -half; x < half - .01; x += 2) for (let tz = far; tz < near - .01; tz += 2) {
       const w = Math.min(half - x, 2), d = Math.min(near - tz, 2)
@@ -195,6 +214,7 @@ export class Facility {
       box(this.group, mat.steel, 0, 4.68, p, 2.75, .15, .37)
       box(this.group, mat.cyan, 0, 4.594, p, 2.3, .035, .22)
       for (const side of [-1, 1]) {
+        if (bossBays.some(bay => bay.x === side * half && Math.abs(p - bay.z) < 2.15)) continue
         box(this.group, mat.trim, side * (half - .2), 2.57, p, .29, 4.74, .37)
         box(this.group, mat.cyan, side * (half - .37), 2.37, p, .055, .61, .13)
       }
@@ -226,7 +246,40 @@ export class Facility {
     }
     box(mesh, mat.amber, .04, 1.34, .18, .095, .38, .03)
     const solid = { mesh: slab, bounds: new T.Box3(new T.Vector3(-1.6, 0, z - .11), new T.Vector3(1.6, 2.98, z + .11)) }
-    this.solids.push(solid); this.doors.push({ mesh, solid, z, opened: false, height: 0, name: action })
+    this.solids.push(solid); this.doors.push({ mesh, solid, z, opened: false, travel: 3.06, pace: 4.15, name: action })
+  }
+  reinforcementBay(side: number, x: number, z: number) {
+    const center = x + side * 1.64
+    this.solid(mat.wall, x, 4.05, z, .25, 1.9, 3.8)
+    this.solid(mat.dark, center, -.13, z, 3.3, .22, 3.8)
+    box(this.group, mat.floor, center, -.034, z, 3.3, .06, 3.8)
+    this.solid(mat.wall, x + side * 3.3, 2.5, z, .25, 5, 3.8)
+    this.solid(mat.ceiling, center, 5.05, z, 3.3, .16, 3.8)
+    for (const offset of [-1.9, 1.9]) {
+      this.solid(mat.wall, center, 2.5, z + offset, 3.3, 5, .25)
+      box(this.group, mat.amber, x - side * .28, 1.92, z + offset, .08, 1.66, .075)
+    }
+    box(this.group, mat.hazard, x - side * .1, .012, z, .62, .02, 3.78)
+    const mesh = new T.Group(); mesh.position.set(x, 0, z); this.group.add(mesh)
+    const slab = box(mesh, mat.steel, 0, 1.55, 0, .25, 3.1, 3.79)
+    for (const y of [.35, 1.48, 2.72]) box(mesh, mat.dark, -side * .15, y, 0, .08, .14, 3.79)
+    box(mesh, mat.hazard, -side * .21, 1.62, 0, .04, .26, 2.8)
+    const solid = {
+      mesh: slab,
+      bounds: new T.Box3(new T.Vector3(x - .125, 0, z - 1.895), new T.Vector3(x + .125, 3.1, z + 1.895)),
+    }
+    this.solids.push(solid)
+    this.sideShutters.push({ mesh, solid, opened: false, travel: 3.18, pace: 2.25 })
+    this.light(0xff9c55, 17, 7.8, center, 2.7, z)
+  }
+  divider(x: number, z: number, w: number, h: number) {
+    this.solid(mat.dark, x, h / 2, z, w, h, .46)
+    box(this.group, mat.steel, x, h - .19, z, w + .085, .26, .53)
+    box(this.group, mat.hazard, x, .33, z + .235, w * .82, .17, .025)
+    for (const side of [-1, 1]) {
+      box(this.group, mat.steel, x + side * (w / 2 - .085), h / 2, z, .17, h, .52)
+      box(this.group, mat.cyan, x + side * (w / 2 - .09), h - .65, z + .27, .04, .33, .035)
+    }
   }
   tank(x: number, z: number, r: number, h: number) {
     this.solid(mat.dark, x, h / 2, z, r * 1.58, h, r * 1.58).material = new T.MeshBasicMaterial({ visible: false })
@@ -265,41 +318,40 @@ export class Facility {
     box(this.group, mat.hazard, x, 1.2, z + .6, .9, .34, .05)
     box(this.group, mat.cyan, x, 2.86, z + .61, .1, .54, .05)
   }
-  terminal(pos: T.Vector3, exit: boolean) {
+  terminal(pos: T.Vector3, light: T.Material) {
     this.solid(mat.dark, pos.x, .56, pos.z, .82, 1.12, .65)
     box(this.group, mat.steel, pos.x, 1.04, pos.z, 1.12, .25, .79).rotation.x = -.20
-    const lamp = box(this.group, exit ? mat.amber : mat.dim, pos.x, 1.177, pos.z + .07, .72, .03, .42)
+    const lamp = box(this.group, light, pos.x, 1.177, pos.z + .07, .72, .03, .42)
     lamp.rotation.x = -.2
     box(this.group, mat.hazard, pos.x, .68, pos.z + .34, .52, .14, .04)
-    if (exit) this.exitLamp = lamp
-    else this.panelLamp = lamp
+    return lamp
   }
-  supply(x: number, z: number, health: number, rifle: number, pistol: number) {
-    const mesh = new T.Group(); mesh.position.set(x, .13, z); this.group.add(mesh)
-    box(mesh, mat.dark, 0, 0, 0, .59, .2, .45)
-    box(mesh, health ? mat.cyan : mat.amber, 0, .13, 0, .3, .045, .31)
-    box(mesh, mat.steel, 0, .155, 0, .095, .04, .33)
-    box(mesh, mat.steel, 0, .155, 0, .32, .04, .09)
-    const contents = [health, rifle, pistol]
-    this.pickups.push({ mesh, contents, remaining: [...contents] })
+  dropHealth(x: number, z: number) {
+    const mesh = new T.Group(); mesh.position.set(x, .15, z); this.group.add(mesh)
+    box(mesh, mat.dark, 0, 0, 0, .57, .23, .45)
+    box(mesh, mat.cyan, 0, .108, 0, .43, .05, .34)
+    box(mesh, mat.red, 0, .136, 0, .095, .022, .275)
+    box(mesh, mat.red, 0, .136, 0, .275, .022, .095)
+    this.pickups.push(mesh)
   }
   step(dt: number) {
-    for (const door of this.doors) {
+    for (const door of [...this.doors, ...this.sideShutters]) {
       const { mesh, solid } = door
-      if (!door.opened || door.height >= 3.06) continue
-      const delta = Math.min(dt * 4.15, 3.06 - mesh.position.y)
+      if (!door.opened || mesh.position.y >= door.travel) continue
+      const delta = Math.min(dt * door.pace, door.travel - mesh.position.y)
       mesh.position.y += delta; solid.bounds.min.y += delta; solid.bounds.max.y += delta
-      door.height = mesh.position.y
       mesh.updateMatrixWorld(true)
     }
   }
   reset() {
-    for (const door of this.doors) {
-      door.mesh.position.y = 0; door.opened = false; door.height = 0
-      door.solid.bounds.min.y = 0; door.solid.bounds.max.y = 2.98; door.mesh.updateMatrixWorld(true)
+    for (const door of [...this.doors, ...this.sideShutters]) {
+      const { mesh, solid } = door
+      solid.bounds.max.y -= mesh.position.y
+      solid.bounds.min.y = 0; mesh.position.y = 0; door.opened = false; mesh.updateMatrixWorld(true)
     }
-    for (const item of this.pickups) { item.mesh.visible = true; item.remaining = [...item.contents] }
-    this.panelLamp.material = mat.dim; this.exitLamp.material = mat.amber
+    for (const item of this.pickups) item.removeFromParent()
+    this.pickups.length = 0
+    this.relayLamp.material = mat.amber; this.panelLamp.material = mat.dim; this.exitLamp.material = mat.amber
   }
   blocked(x: number, z: number, bottom: number, height: number, radius: number) {
     return this.solids.some(({ bounds: b }) =>
