@@ -1,0 +1,319 @@
+import * as T from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+
+const cube = new T.BoxGeometry(1, 1, 1)
+const tube = new T.CylinderGeometry(1, 1, 1, 16)
+export type Solid = { mesh: T.Mesh; bounds: T.Box3 }
+export type Door = { mesh: T.Group; solid: Solid; z: number; opened: boolean; height: number; name: string }
+export type EnemyKind = 'guard' | 'runner' | 'turret' | 'boss'
+export type Zone = { label: string; near: number; far: number; width: number }
+export const zones: Zone[] = [
+  { label: '진입실', near: 3, far: -7, width: 8 },
+  { label: '제1 냉각실', near: -7, far: -21, width: 12 },
+  { label: '중앙 냉각실', near: -21, far: -41, width: 18 },
+  { label: '정비 통로', near: -41, far: -51, width: 4.4 },
+  { label: '최종 제어실', near: -51, far: -73, width: 19 },
+  { label: '비상 탈출실', near: -73, far: -80, width: 6 },
+]
+export const spawns: [EnemyKind, number, number, number][] = [
+  ['guard', -3.7, -14, 1], ['guard', 3.8, -17.5, 1],
+  ['guard', -5.8, -29.5, 2], ['guard', 4.3, -32, 2], ['guard', -.9, -37.5, 2],
+  ['runner', -2.7, -33, 2], ['runner', 2.8, -37, 2],
+  ['runner', -.9, -45.4, 3], ['runner', 1.0, -48.8, 3], ['turret', 1.57, -49.3, 3],
+  ['boss', 0, -65, 4],
+]
+
+function texture(color: number, kind: 'metal' | 'floor' | 'hazard' = 'metal') {
+  const canvas = document.createElement('canvas'); canvas.width = canvas.height = 64
+  const ctx = canvas.getContext('2d')!
+  let seed = color
+  const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296 }
+  ctx.fillStyle = '#' + color.toString(16).padStart(6, '0'); ctx.fillRect(0, 0, 64, 64)
+  if (kind === 'hazard') {
+    ctx.fillStyle = '#1c2421'
+    for (let y = 0; y < 64; y += 2) for (let x = -64; x < 64; x += 16) ctx.fillRect(x + y, y, 7, 2)
+  }
+  for (let i = 0; i < 390; i++) {
+    ctx.fillStyle = random() > .52 ? 'rgba(213,226,206,.10)' : 'rgba(3,14,13,.18)'
+    ctx.fillRect(random() * 64 | 0, random() * 64 | 0, 1 + (random() * 4 | 0), 1 + (random() * 3 | 0))
+  }
+  if (kind !== 'hazard') {
+    ctx.strokeStyle = '#00110e58'; ctx.strokeRect(0, 0, 64, 64)
+    ctx.strokeStyle = '#dbfbdb22'; ctx.strokeRect(1, 1, 62, 62)
+    for (const x of [4, 57]) for (const y of [4, 57]) {
+      ctx.fillStyle = '#06120e61'; ctx.fillRect(x, y, 3, 3)
+    }
+    if (kind === 'floor') {
+      ctx.fillStyle = '#08231d5c'; ctx.fillRect(3, 51, 9, 2); ctx.fillRect(51, 11, 9, 2)
+    }
+  }
+  const map = new T.CanvasTexture(canvas)
+  map.colorSpace = T.SRGBColorSpace
+  map.magFilter = T.NearestFilter
+  map.minFilter = T.NearestMipmapLinearFilter
+  return map
+}
+const metal = (color: number, kind?: 'metal' | 'floor' | 'hazard') =>
+  new T.MeshStandardMaterial({ map: texture(color, kind), roughness: .87, metalness: .22 })
+export const mat = {
+  floor: metal(0x526560, 'floor'), wall: metal(0x516861), ceiling: metal(0x334741), dark: metal(0x25332f),
+  steel: metal(0x63756a), trim: metal(0x303f37), yellow: metal(0xa38539), hazard: metal(0xb89b48, 'hazard'),
+  black: metal(0x1c2420), pale: metal(0x8e9471),
+  cyan: new T.MeshBasicMaterial({ color: 0x8cf7e1 }),
+  water: new T.MeshStandardMaterial({ color: 0x51d7c5, emissive: 0x1a8a81, emissiveIntensity: 1.18, roughness: .45 }),
+  red: new T.MeshBasicMaterial({ color: 0xff7951 }),
+  amber: new T.MeshBasicMaterial({ color: 0xf3bd66 }),
+  dim: new T.MeshBasicMaterial({ color: 0x7e3527 }),
+  white: new T.MeshBasicMaterial({ color: 0xe1e7d8 }),
+}
+export function box(parent: T.Object3D, m: T.Material, x: number, y: number, z: number, w: number, h: number, d: number) {
+  const mesh = new T.Mesh(cube, m)
+  mesh.position.set(x, y, z); mesh.scale.set(w, h, d); parent.add(mesh)
+  return mesh
+}
+function cylinder(parent: T.Object3D, m: T.Material, x: number, y: number, z: number, r: number, h: number) {
+  const mesh = new T.Mesh(tube, m)
+  mesh.position.set(x, y, z); mesh.scale.set(r, h, r); parent.add(mesh)
+  return mesh
+}
+function sign(parent: T.Object3D, label: string, code: string, x: number, y: number, z: number, w = 3.35) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 112
+  const g = c.getContext('2d')!
+  g.fillStyle = '#1e342e'; g.fillRect(0, 0, 512, 112)
+  g.fillStyle = '#90d9c9'; g.fillRect(7, 9, 4, 94); g.fillRect(414, 0, 98, 112)
+  g.fillStyle = '#73a698'; g.fillRect(24, 88, 171, 2); g.fillRect(24, 18, 57, 2)
+  g.font = 'bold 42px sans-serif'; g.fillStyle = '#e1e9d7'; g.fillText(label, 24, 72)
+  g.font = 'bold 46px monospace'; g.fillStyle = '#203a33'; g.fillText(code, 432, 72)
+  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.magFilter = T.NearestFilter
+  box(parent, mat.black, x, y, z, w + .14, .86, .09)
+  const plane = new T.Mesh(new T.PlaneGeometry(w, .74), new T.MeshBasicMaterial({ map: t }))
+  plane.position.set(x, y, z + .051); parent.add(plane)
+}
+export class Facility {
+  group = new T.Group()
+  solids: Solid[] = []
+  doors: Door[] = []
+  lights: T.PointLight[] = []
+  panel = new T.Vector3(2.65, 1.25, -38.32)
+  exit = new T.Vector3(0, 1.15, -78.05)
+  panelLamp!: T.Mesh
+  exitLamp!: T.Mesh
+  pickups: { mesh: T.Group; contents: number[]; remaining: number[] }[] = []
+  constructor() {
+    for (const room of zones) this.room(room)
+    this.solid(mat.wall, 0, 2.5, 3.15, 8.3, 5, .3)
+    this.solid(mat.wall, 0, 2.5, -80.15, 6.3, 5, .3)
+    this.portal(-7, 12, '제1 냉각실', '01', '문 열기')
+    this.portal(-21, 18, '중앙 냉각실', '02', '문 열기')
+    this.portal(-41, 18, '정비 통로', '03', '정비 통로 개방')
+    this.portal(-51, 19, '최종 제어실', '04', '제어실 진입')
+    this.portal(-73, 19, '비상 탈출실', '05', '탈출실 개방')
+
+    this.tank(-4.45, -17.6, 1, 3.65)
+    this.tank(4.7, -19.4, .88, 3.6)
+    this.crate(-2.9, -12.3, 2.35, 1.2); this.crate(2.45, -15.2, 2, 1.3)
+    this.tank(-6.25, -27.3, 1.33, 3.9)
+    this.tank(5.4, -28.7, 1.35, 4.2)
+    this.tank(-6.25, -35.3, 1.23, 3.95)
+    this.tank(6.1, -36.1, 1.3, 3.95)
+    this.crate(-3.75, -31.5, 2.1, 1.3); this.crate(4.1, -33.6, 2.3, 1.32)
+    this.crate(-3.4, -38.7, 2.15, 1.4); this.crate(2.2, -25.75, 1.9, 1.32)
+    this.terminal(this.panel, false)
+    this.terminal(this.exit, true)
+    for (const [x, z] of [[-3.7, -58.3], [3.7, -58.3], [-4.8, -66.4], [4.8, -66.4]]) this.pillar(x, z)
+    this.crate(-6.5, -62, 2.5, 1.4); this.crate(6.6, -62, 2.5, 1.4)
+    this.crate(-5.6, -69.8, 2.5, 1.31); this.crate(5.6, -69.8, 2.5, 1.31)
+    this.tank(-7.6, -70.3, .85, 3.2); this.tank(7.6, -70.3, .85, 3.2)
+    this.supply(2.1, -18.8, 0, 24, 12)
+    this.supply(-1.6, -38.3, 30, 24, 12)
+    this.supply(-1.5, -49.75, 30, 36, 12)
+    this.supply(5.4, -54.6, 30, 48, 24)
+    this.supply(-6.35, -68.6, 30, 48, 12)
+
+    box(this.group, mat.dark, -2.75, 2.15, -6.81, 1.45, .9, .2)
+    box(this.group, mat.water, -2.75, 2.15, -6.69, 1.19, .63, .12)
+    for (const x of [-3.16, -2.75, -2.34]) box(this.group, mat.steel, x, 2.15, -6.59, .065, .68, .075)
+    this.batchSurfaces()
+    this.group.updateMatrixWorld(true)
+  }
+  batchSurfaces() {
+    this.group.updateMatrixWorld(true)
+    const batches = new Map<string, T.Mesh[]>()
+    for (const child of [...this.group.children]) {
+      if (!(child instanceof T.Mesh) || !(child.material instanceof T.Material) || !child.material.visible ||
+          child === this.panelLamp || child === this.exitLamp) continue
+      const room = zones.findIndex(zone => child.position.z <= zone.near && child.position.z > zone.far)
+      const key = room + ':' + child.material.uuid
+      const batch = batches.get(key) ?? []
+      batch.push(child)
+      batches.set(key, batch)
+    }
+    for (const batch of batches.values()) {
+      if (batch.length < 3) continue
+      const parts = batch.map(mesh => mesh.geometry.clone().applyMatrix4(mesh.matrix))
+      const geometry = mergeGeometries(parts)
+      for (const part of parts) part.dispose()
+      if (!geometry) continue
+      const mesh = new T.Mesh(geometry, batch[0].material)
+      this.group.add(mesh)
+      for (const old of batch) this.group.remove(old)
+    }
+  }
+  solid(m: T.Material, x: number, y: number, z: number, w: number, h: number, d: number) {
+    const mesh = box(this.group, m, x, y, z, w, h, d)
+    this.solids.push({ mesh, bounds: new T.Box3(
+      new T.Vector3(x - w / 2, y - h / 2, z - d / 2), new T.Vector3(x + w / 2, y + h / 2, z + d / 2)) })
+    return mesh
+  }
+  light(color: number, intensity: number, distance: number, x: number, y: number, z: number) {
+    const lamp = new T.PointLight(color, intensity, distance, 1.65)
+    lamp.position.set(x, y, z); this.group.add(lamp); this.lights.push(lamp); return lamp
+  }
+  room({ width, near, far }: Zone) {
+    const half = width / 2, depth = near - far, z = (near + far) / 2
+    this.solid(mat.dark, 0, -.15, z, width, .22, depth)
+    this.solid(mat.ceiling, 0, 5.05, z, width, .16, depth)
+    for (const side of [-1, 1]) {
+      this.solid(mat.wall, side * half, 2.5, z, .25, 5, depth)
+      box(this.group, mat.dark, side * (half - .2), .18, z, .32, .36, depth)
+      box(this.group, mat.steel, side * (half - .19), 4.54, z, .17, .34, depth)
+      box(this.group, mat.yellow, side * (half - .36), 4.54, z, .12, .11, depth)
+      box(this.group, mat.trim, side * (half - .14), 1.52, z, .09, .045, depth)
+    }
+    for (let x = -half; x < half - .01; x += 2) for (let tz = far; tz < near - .01; tz += 2) {
+      const w = Math.min(half - x, 2), d = Math.min(near - tz, 2)
+      box(this.group, mat.floor, x + w / 2, -.034, tz + d / 2, w - .01, .06, d - .01)
+    }
+    for (const x of [-1.77, 1.77]) {
+      for (let tz = far; tz < near - .01; tz += 2) {
+        const d = Math.min(near - tz, 2)
+        box(this.group, mat.yellow, x, .005, tz + d / 2, .065, .012, d - .12)
+      }
+    }
+    for (let p = near - 2.25; p > far + 1; p -= 4.6) {
+      box(this.group, mat.dark, 0, 4.83, p, width, .28, .32)
+      box(this.group, mat.steel, 0, 4.68, p, 2.75, .15, .37)
+      box(this.group, mat.cyan, 0, 4.594, p, 2.3, .035, .22)
+      for (const side of [-1, 1]) {
+        box(this.group, mat.trim, side * (half - .2), 2.57, p, .29, 4.74, .37)
+        box(this.group, mat.cyan, side * (half - .37), 2.37, p, .055, .61, .13)
+      }
+      this.light(0xa4e7d4, width > 10 ? 15 : 9, 10, 0, 4.32, p)
+    }
+  }
+  portal(z: number, width: number, name: string, code: string, action: string) {
+    const opening = 3.24
+    const wing = (width - opening) / 2
+    for (const side of [-1, 1]) {
+      this.solid(mat.wall, side * (wing + opening) / 2, 2.5, z, wing, 5, .29)
+      box(this.group, mat.steel, side * 1.73, 1.48, z + .06, .3, 2.96, .46)
+      box(this.group, mat.cyan, side * 1.62, 1.71, z + .312, .058, 2.37, .036)
+      box(this.group, mat.dark, side * (wing + opening) / 2, 1.57, z + .16, wing - .42, .045, .045)
+      box(this.group, mat.dark, side * (wing + opening) / 2, 3.14, z + .16, wing - .42, .045, .045)
+    }
+    this.solid(mat.wall, 0, 4.0, z, opening, 2, .29)
+    box(this.group, mat.dark, 0, 2.95, z + .08, 3.7, .24, .45)
+    box(this.group, mat.hazard, 0, .012, z + .42, 3.55, .016, .28)
+    sign(this.group, name, code, 0, 3.7, z + .26)
+    this.light(0x67cbbb, 14, 7, 0, 3.05, z + 1.5)
+    const mesh = new T.Group(); mesh.position.z = z
+    this.group.add(mesh)
+    const slab = box(mesh, mat.dark, 0, 1.49, 0, 3.2, 2.98, .22)
+    for (const side of [-1, 1]) {
+      box(mesh, mat.steel, side * .81, 1.42, .12, 1.42, 2.53, .07)
+      box(mesh, mat.trim, side * .81, 2.07, .165, .95, .38, .035)
+      box(mesh, mat.hazard, side * .82, .24, .17, 1.36, .18, .032)
+    }
+    box(mesh, mat.amber, .04, 1.34, .18, .095, .38, .03)
+    const solid = { mesh: slab, bounds: new T.Box3(new T.Vector3(-1.6, 0, z - .11), new T.Vector3(1.6, 2.98, z + .11)) }
+    this.solids.push(solid); this.doors.push({ mesh, solid, z, opened: false, height: 0, name: action })
+  }
+  tank(x: number, z: number, r: number, h: number) {
+    this.solid(mat.dark, x, h / 2, z, r * 1.58, h, r * 1.58).material = new T.MeshBasicMaterial({ visible: false })
+    cylinder(this.group, mat.dark, x, .17, z, r * 1.18, .34)
+    cylinder(this.group, mat.steel, x, .45, z, r * 1.02, .53)
+    cylinder(this.group, mat.water, x, h * .5, z, r * .96, h - .98)
+    for (const [y, size] of [[.78, .19], [h - 1.04, .16], [h - .37, .23], [h - .15, .26]]) {
+      cylinder(this.group, mat.dark, x, y, z, r * 1.015, size)
+    }
+    cylinder(this.group, mat.steel, x, h - .31, z, r * .93, .48)
+    cylinder(this.group, mat.dark, x, (5 + h) / 2, z, r * .28, 5 - h)
+    for (let i = 0; i < 6; i++) {
+      const a = i * Math.PI / 3
+      const bx = x + Math.sin(a) * r * .99, bz = z + Math.cos(a) * r * .99
+      const brace = box(this.group, mat.steel, bx, h / 2, bz, .12, h - .57, .16)
+      brace.rotation.y = a
+      const meter = box(this.group, mat.cyan, bx + Math.sin(a) * .095, h * .39, bz + Math.cos(a) * .095, .05, h * .30, .028)
+      meter.rotation.y = a
+    }
+    this.light(0x47e7c5, 19, 8.3, x, 2.38, z + r * 1.48)
+    this.light(0x40cbbb, 11, 6, x + (x < 0 ? r : -r), 1.03, z)
+  }
+  crate(x: number, z: number, w: number, d: number) {
+    this.solid(mat.yellow, x, .55, z, w, 1.1, d)
+    for (const y of [.105, .97]) box(this.group, mat.steel, x, y, z, w + .04, .094, d + .04)
+    for (const q of [-1, 1]) {
+      box(this.group, mat.dark, x + q * w * .35, .55, z, .105, 1.13, d + .05)
+    }
+    const hazard = box(this.group, mat.hazard, x, .76, z + d / 2 + .012, w * .48, .155, .026)
+    hazard.userData.detail = true
+    box(this.group, mat.dark, x, 1.107, z, w * .3, .025, d * .37)
+  }
+  pillar(x: number, z: number) {
+    this.solid(mat.steel, x, 2.5, z, 1.2, 5, 1.18)
+    for (const y of [.3, 2.45, 4.56]) box(this.group, mat.dark, x, y, z, 1.35, .25, 1.32)
+    box(this.group, mat.hazard, x, 1.2, z + .6, .9, .34, .05)
+    box(this.group, mat.cyan, x, 2.86, z + .61, .1, .54, .05)
+  }
+  terminal(pos: T.Vector3, exit: boolean) {
+    this.solid(mat.dark, pos.x, .56, pos.z, .82, 1.12, .65)
+    box(this.group, mat.steel, pos.x, 1.04, pos.z, 1.12, .25, .79).rotation.x = -.20
+    const lamp = box(this.group, exit ? mat.amber : mat.dim, pos.x, 1.177, pos.z + .07, .72, .03, .42)
+    lamp.rotation.x = -.2
+    box(this.group, mat.hazard, pos.x, .68, pos.z + .34, .52, .14, .04)
+    if (exit) this.exitLamp = lamp
+    else this.panelLamp = lamp
+  }
+  supply(x: number, z: number, health: number, rifle: number, pistol: number) {
+    const mesh = new T.Group(); mesh.position.set(x, .13, z); this.group.add(mesh)
+    box(mesh, mat.dark, 0, 0, 0, .59, .2, .45)
+    box(mesh, health ? mat.cyan : mat.amber, 0, .13, 0, .3, .045, .31)
+    box(mesh, mat.steel, 0, .155, 0, .095, .04, .33)
+    box(mesh, mat.steel, 0, .155, 0, .32, .04, .09)
+    const contents = [health, rifle, pistol]
+    this.pickups.push({ mesh, contents, remaining: [...contents] })
+  }
+  step(dt: number) {
+    for (const door of this.doors) {
+      const { mesh, solid } = door
+      if (!door.opened || door.height >= 3.06) continue
+      const delta = Math.min(dt * 4.15, 3.06 - mesh.position.y)
+      mesh.position.y += delta; solid.bounds.min.y += delta; solid.bounds.max.y += delta
+      door.height = mesh.position.y
+      mesh.updateMatrixWorld(true)
+    }
+  }
+  reset() {
+    for (const door of this.doors) {
+      door.mesh.position.y = 0; door.opened = false; door.height = 0
+      door.solid.bounds.min.y = 0; door.solid.bounds.max.y = 2.98; door.mesh.updateMatrixWorld(true)
+    }
+    for (const item of this.pickups) { item.mesh.visible = true; item.remaining = [...item.contents] }
+    this.panelLamp.material = mat.dim; this.exitLamp.material = mat.amber
+  }
+  blocked(x: number, z: number, bottom: number, height: number, radius: number) {
+    return this.solids.some(({ bounds: b }) =>
+      bottom + height > b.min.y && bottom < b.max.y &&
+      x + radius > b.min.x && x - radius < b.max.x && z + radius > b.min.z && z - radius < b.max.z)
+  }
+  ray(ray: T.Ray, max: number) {
+    let distance = max
+    const point = new T.Vector3()
+    for (const { bounds } of this.solids) {
+      if (!ray.intersectBox(bounds, point)) continue
+      const d = point.distanceTo(ray.origin)
+      if (d < distance) distance = d
+    }
+    return distance
+  }
+}

@@ -1,0 +1,319 @@
+import './style.css'
+import { Game } from './game'
+import { zones } from './world'
+import { actions, bestTime, bindings, clock, defaults, keyLabel, readSettings, save, weapons, type Action, type Outcome, type Settings } from './state'
+
+function byId<T extends HTMLElement = HTMLElement>(id: string) { return document.getElementById(id) as T }
+const overlay = byId('overlay')
+const hud = byId('hud')
+const menuNames = ['title', 'pause', 'settings', 'controls', 'result'] as const
+type Menu = typeof menuNames[number]
+let menu: Menu = 'title'
+let previous: 'title' | 'pause' = 'title'
+let settings = readSettings()
+let game: Game
+let started = false
+let pendingLock = false
+let requestId = 0
+let click = false
+let fire = false
+let aim = false
+let crouch = false
+let remap: Action | null = null
+let ended = false
+let lastHud = 0
+const pressed = new Set<string>()
+
+function open(menuName: Menu) {
+  menu = menuName
+  overlay.hidden = false; hud.hidden = true
+  for (const section of menuNames) byId(section + '-screen').hidden = section !== menu
+  byId('scene-label').hidden = menuName !== 'title'
+  remap = null
+  if (menuName === 'title') {
+    const record = bestTime()
+    byId('best').textContent = record === null ? '' : '최고 기록  ' + clock(record)
+    byId('lock-error').hidden = true
+  }
+  if (menuName === 'settings') renderSettings()
+  if (menuName === 'controls') renderControls()
+}
+function clearInput() {
+  pressed.clear(); fire = aim = click = crouch = false
+}
+function pause(message = '계속하기를 눌러 마우스를 다시 고정하세요.') {
+  if (!game || (!game.run.active && !pendingLock)) return
+  pendingLock = false; requestId++
+  game.run.active = false; clearInput(); game.sound.running(false)
+  if (document.pointerLockElement) document.exitPointerLock()
+  byId('pause-msg').textContent = message
+  open('pause')
+}
+function lockFailure(id = requestId) {
+  if (!pendingLock || id !== requestId) return
+  pendingLock = false
+  const tip = '마우스 고정에 실패했습니다. PC 브라우저의 이 탭을 선택한 뒤 버튼을 다시 누르세요.'
+  if (menu === 'title') {
+    byId('lock-error').textContent = tip; byId('lock-error').hidden = false
+  } else { byId('pause-msg').textContent = tip; open('pause') }
+}
+function requestLock(fresh: boolean) {
+  if (pendingLock || !game) return
+  if (fresh) {
+    game.reset(); clearInput(); ended = false
+    game.say('이동 · 마우스로 시점 조작', 3.5)
+  }
+  byId('lock-error').hidden = true
+  pendingLock = true
+  const id = ++requestId
+  void game.sound.unlock()
+  try {
+    const request = game.renderer.domElement.requestPointerLock()
+    if (request) void request.catch(() => lockFailure(id))
+  } catch { lockFailure(id) }
+  window.setTimeout(() => lockFailure(id), 1250)
+}
+document.addEventListener('pointerlockchange', () => {
+  if (!game) return
+  if (document.pointerLockElement === game.renderer.domElement) {
+    if (!pendingLock || document.hidden) { document.exitPointerLock(); return }
+    pendingLock = false; started = true
+    game.run.active = true; game.sound.running(true); clearInput()
+    overlay.hidden = true; hud.hidden = false; renderHud()
+  } else if (game.run.active) pause()
+})
+document.addEventListener('pointerlockerror', () => lockFailure())
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause('탭 전환으로 일시정지되었습니다.') })
+window.addEventListener('blur', () => { if (game?.run.active) pause() })
+window.addEventListener('resize', () => game?.resize())
+document.addEventListener('fullscreenchange', () => game?.resize())
+document.addEventListener('contextmenu', event => event.preventDefault())
+document.addEventListener('mousemove', event => { if (game?.run.active) game.look(event.movementX, event.movementY) })
+document.addEventListener('mousedown', event => {
+  if (!game?.run.active) return
+  if (event.button === 0) { fire = true; click = true }
+  if (event.button === 2) aim = settings.toggleAim ? !aim : true
+})
+document.addEventListener('mouseup', event => {
+  if (event.button === 0) fire = false
+  if (event.button === 2 && !settings.toggleAim) aim = false
+})
+document.addEventListener('wheel', event => {
+  if (!game?.run.active || !event.deltaY) return
+  event.preventDefault(); game.equip(game.equipped === 0 ? 1 : 0)
+}, { passive: false })
+const down = (action: Action) => pressed.has(settings.keys[action])
+document.addEventListener('keydown', event => {
+  if (remap) {
+    event.preventDefault()
+    const key = event.code, status = byId('bind-status')
+    if (key === 'Escape') { renderControls('키 변경을 취소했습니다.'); return }
+    if (!/^(Key[A-Z]|Digit\d|Arrow\w+|Space|Tab|ShiftLeft|ControlLeft|AltLeft)$/.test(key) || event.metaKey || (event.ctrlKey && key !== 'ControlLeft') || (event.altKey && key !== 'AltLeft')) {
+      status.textContent = '영문자, 숫자, 방향키 또는 화면에 표시된 기본 키를 사용하세요.'; return
+    }
+    const conflict = actions.find(action => action !== remap && settings.keys[action] === key)
+    if (conflict) { status.textContent = bindings[conflict][0] + ' 키와 겹칩니다.'; return }
+    settings.keys[remap] = key; persist(); renderControls('키를 변경했습니다.'); return
+  }
+  if (!game?.run.active) {
+    if (event.code === 'Escape' && (menu === 'settings' || menu === 'controls')) open(previous)
+    return
+  }
+  if (event.code === 'Escape') { event.preventDefault(); pause(); return }
+  if (!actions.some(a => settings.keys[a] === event.code)) return
+  event.preventDefault(); pressed.add(event.code)
+  if (event.repeat) return
+  const key = event.code
+  if (key === settings.keys.crouch && settings.toggleCrouch) crouch = !crouch
+  if (key === settings.keys.jump) game.jump(settings.toggleCrouch ? crouch : down('crouch'))
+  if (key === settings.keys.reload) game.startReload()
+  if (key === settings.keys.rifle) game.equip(0)
+  if (key === settings.keys.pistol) game.equip(1)
+  if (key === settings.keys.swap) game.equip(game.equipped === 0 ? 1 : 0)
+  if (key === settings.keys.interact) game.interact()
+  if (key === settings.keys.light) game.toggleLight()
+})
+document.addEventListener('keyup', event => pressed.delete(event.code))
+
+const settingRows = [
+  ['sens', '마우스 감도', .25, 2.5, .05],
+  ['adsSens', '조준 감도 배율', .2, 1.25, .05],
+  ['invert', '수직 반전'],
+  ['fov', '시야각', 58, 100, 1],
+  ['toggleAim', '조준 전환 방식'],
+  ['toggleCrouch', '앉기 전환 방식'],
+  ['autoReload', '자동 재장전'],
+  ['volume', '음량', 0, 1, .05],
+  ['quality', '그래픽 품질', ['낮음', '표준', '높음']],
+  ['resolution', '내부 해상도', .45, 1, .01],
+  ['bob', '이동 시 카메라 흔들림', 0, 1, .05],
+  ['shake', '피격 및 발사 흔들림', 0, 1, .05],
+  ['flash', '섬광 강도', 0, 1, .05],
+] as const
+function persist() {
+  save('cooling-settings', settings)
+  if (game) {
+    game.settings = settings
+    game.sound.setVolume(settings.volume)
+    if (!game.run.active) game.sound.running(false)
+    game.resize()
+  }
+}
+function renderSettings() {
+  const list = byId('settings-list'); list.replaceChildren()
+  for (const [key, caption, type, max, step] of settingRows) {
+    const label = document.createElement('label'), name = document.createElement('span')
+    name.textContent = caption; label.append(name)
+    if (Array.isArray(type)) {
+      const select = document.createElement('select')
+      type.forEach((option, index) => select.add(new Option(option, String(index))))
+      select.value = String(settings[key])
+      select.addEventListener('change', () => { settings.quality = Number(select.value); persist() })
+      label.append(select)
+    } else {
+      const input = document.createElement('input')
+      if (typeof type === 'number') {
+        input.type = 'range'; input.min = String(type); input.max = String(max); input.step = String(step)
+        input.value = String(settings[key])
+        input.addEventListener('input', () => { Object.assign(settings, { [key]: Number(input.value) }); persist() })
+      } else {
+        input.type = 'checkbox'; input.checked = Boolean(settings[key])
+        input.addEventListener('change', () => { Object.assign(settings, { [key]: input.checked }); persist() })
+      }
+      label.append(input)
+    }
+    list.append(label)
+  }
+  const keyButton = document.createElement('button')
+  keyButton.dataset.action = 'controls'; keyButton.textContent = '키 설정'; keyButton.style.marginTop = '.65rem'
+  list.append(keyButton)
+}
+let controlsFromSettings = false
+function renderControls(message = '키를 클릭해 변경할 수 있습니다.') {
+  remap = null
+  const list = byId('controls-list'); list.replaceChildren()
+  const fixed = [['시점 · 발사 · 조준', '마우스'], ['무기 교체', '스크롤'], ['일시정지', 'Esc']]
+  for (const [caption, value] of fixed) {
+    const row = document.createElement('div'), name = document.createElement('span'), key = document.createElement('kbd')
+    name.textContent = caption; key.textContent = value; row.append(name, key); list.append(row)
+  }
+  for (const action of actions) {
+    const row = document.createElement('div'), name = document.createElement('span'), button = document.createElement('button')
+    name.textContent = bindings[action][0]; button.textContent = keyLabel(settings.keys[action])
+    button.addEventListener('click', () => {
+      remap = action
+      byId('bind-status').textContent = bindings[action][0] + '에 사용할 키를 누르세요. Esc 취소'
+      byId('bind-status').scrollIntoView({ block: 'nearest' })
+    })
+    row.append(name, button); list.append(row)
+  }
+  byId('bind-status').textContent = message
+}
+overlay.addEventListener('click', event => {
+  const button = (event.target as Element).closest<HTMLButtonElement>('[data-action]')
+  if (!button) return
+  switch (button.dataset.action) {
+    case 'begin': requestLock(true); break
+    case 'resume': requestLock(false); break
+    case 'settings': previous = menu === 'pause' ? 'pause' : 'title'; open('settings'); break
+    case 'controls':
+      controlsFromSettings = menu === 'settings'
+      if (!controlsFromSettings) previous = menu === 'pause' ? 'pause' : 'title'
+      open('controls'); break
+    case 'back': open(menu === 'controls' && controlsFromSettings ? 'settings' : previous); break
+    case 'home':
+      if (game) { game.run.active = false; game.sound.running(false); game.reset() }
+      started = false; ended = false; pendingLock = false; requestId++; open('title'); break
+    case 'defaults': settings = defaults(); persist(); renderSettings(); break
+    case 'fullscreen': {
+      const toggle = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
+      void toggle.catch(() => { button.textContent = '이 브라우저에서 전체화면을 열 수 없습니다.' })
+      break
+    }
+  }
+})
+const text = (id: string, value: string | number) => {
+  const element = byId(id), newValue = String(value)
+  if (element.textContent !== newValue) element.textContent = newValue
+}
+const bar = (id: string, value: number) => { byId(id).style.transform = `scaleX(${Math.max(0, value)})` }
+function renderHud() {
+  const { run, equipped } = game
+  const remaining = 300 - run.stats.time
+  text('timer', clock(remaining))
+  byId('timer').className = remaining <= 20 ? 'danger' : remaining <= 60 ? 'warn' : ''
+  text('zone', zones[game.zone].label)
+  text('objective', game.objective)
+  text('hp', Math.ceil(run.hp)); bar('hp-bar', run.hp / 100)
+  text('shield', Math.ceil(run.shield)); bar('shield-bar', run.shield / 75)
+  text('weapon-name', weapons[equipped].name)
+  text('ammo', run.ammo[equipped].mag); text('reserve', ' / ' + run.ammo[equipped].reserve)
+  text('weapon-state', game.reloadTime > 0 ? '재장전 중' : game.equipTime > 0 ? '무기 교체 중' : '')
+  byId('boss').hidden = game.zone !== 4 || game.boss.hp <= 0
+  bar('boss-bar', game.boss.hp / 900)
+  const prompt = byId('prompt')
+  prompt.hidden = !game.prompt
+  if (game.prompt) { text('interact-key', keyLabel(settings.keys.interact)); prompt.querySelector('b')!.textContent = game.prompt.label }
+  text('notice', game.noticeUntil > run.stats.time ? game.notice : '')
+  byId('quick').hidden = !down('quick')
+  if (down('quick')) text('quick',
+    `${game.objective}\n${keyLabel(settings.keys.interact)} 상호작용 · ${keyLabel(settings.keys.reload)} 재장전\n${keyLabel(settings.keys.swap)} 무기 교체 · ${keyLabel(settings.keys.light)} 손전등`)
+}
+function showOutcome(outcome: Outcome) {
+  ended = true
+  game.sound.running(false); clearInput()
+  if (document.pointerLockElement) document.exitPointerLock()
+  const { stats } = game.run
+  const escaped = outcome === 'escaped'
+  const record = bestTime()
+  const best = escaped && (record === null || stats.time < record)
+  if (best) save('cooling-best', stats.time)
+  text('result-label', best ? '최고 기록 경신' : escaped ? '임무 완료' : '임무 중단')
+  text('result-title', escaped ? '탈출 성공' : '임무 실패')
+  const pairs: [string, string | number][] = escaped
+    ? [['완료 시간', clock(stats.time)], ['처치 수', stats.kills], ['명중률', stats.shots ? Math.round(stats.hits / stats.shots * 100) + '%' : '0%'], ['약점 명중', stats.weak], ['받은 체력 피해', Math.round(stats.damage)]]
+    : [['실패 사유', outcome === 'dead' ? '체력 소진' : '시간 초과'], ['진행 시간', clock(stats.time)], ['처치 수', stats.kills]]
+  const list = byId('result-stats'); list.replaceChildren()
+  for (const [label, value] of pairs) {
+    const row = document.createElement('div'), name = document.createElement('span'), number = document.createElement('b')
+    name.textContent = label; number.textContent = String(value); row.append(name, number); list.append(row)
+  }
+  open('result')
+}
+let last = performance.now(), accumulator = 0
+function frame(now: number) {
+  requestAnimationFrame(frame)
+  const elapsed = Math.min(.22, Math.max(0, (now - last) / 1000))
+  last = now
+  if (game.run.active) {
+    accumulator += elapsed
+    const step = 1 / 90
+    while (accumulator >= step && game.run.active) {
+      game.step(step, {
+        x: Number(down('right')) - Number(down('left')), z: Number(down('back')) - Number(down('forward')),
+        sprint: down('sprint'), crouch: settings.toggleCrouch ? crouch : down('crouch'), aim, fire, click,
+      })
+      accumulator -= step; click = false
+    }
+    if (now - lastHud > 52) { lastHud = now; renderHud() }
+  } else accumulator = 0
+  if (game.run.outcome && !ended) showOutcome(game.run.outcome)
+  byId('crosshair').className = [game.aimMix > .5 ? 'ads' : '', game.hitTime > 0 ? 'hit' : '', game.hitWeak ? 'weak' : ''].join(' ')
+  const damage = byId('damage')
+  damage.style.opacity = game.run.active ? String(game.flash * settings.flash) : '0'
+  if (game.flash > 0) {
+    const angle = 90 + game.damageSide * 70
+    damage.style.background = `linear-gradient(${angle}deg,#bf423f 0%, transparent 31%, transparent 76%, #853e3244 100%)`
+  }
+  game.render(!started, now / 1000)
+}
+try {
+  game = new Game(byId('view'), settings)
+  persist(); open('title')
+  requestAnimationFrame(frame)
+} catch (error) {
+  console.error(error)
+  open('title'); byId('lock-error').hidden = false
+  text('lock-error', 'WebGL 2를 초기화할 수 없습니다. 하드웨어 가속을 지원하는 PC 브라우저에서 다시 열어 주세요.')
+  document.querySelector<HTMLButtonElement>('[data-action="begin"]')!.disabled = true
+}
