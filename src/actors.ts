@@ -83,8 +83,8 @@ export class Robot {
     this.part(mat.dark, 0, 1.23, 0, .65, .66, .43)
     this.part(boss ? mat.steel : mat.trim, 0, 1.31, .22, .59, .38, .14)
     if (boss) this.part(mat.hazard, 0, 1.31, .299, .35, .115, .022)
-    const head = this.part(mat.dark, 0, 1.78, .018, .38, .28, .34, !boss)
-    this.core = this.part(mat.red, 0, 1.8, .198, .28, .079, .045, !boss)
+    const head = this.part(mat.dark, 0, 1.78, .018, .38, .28, .34, true)
+    this.core = this.part(mat.red, 0, 1.8, .198, .28, .079, .045, true)
     head.rotation.y = .025
     for (const side of [-1, 1]) {
       const leg = new T.Group(); leg.position.set(side * .19, .94, 0); this.group.add(leg); this.joints.push(leg)

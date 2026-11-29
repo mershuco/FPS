@@ -6,6 +6,7 @@ import { Sound } from './sound'
 import { CoverRocket, EnemyBolts, GroundWarnings, Shockwave, boltSpeed, type BoltKind } from './projectiles'
 import { FloorGuide } from './floor-guide'
 import { RobotNavigation } from './navigation'
+import { EscapeScene } from './escape-scene'
 
 const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a))
 const EYE = 1.66
@@ -45,6 +46,7 @@ export class Game {
   rocketCharge: { point: T.Vector3; launchAt: number } | null = null
   rocketUsed = new Set<number>()
   sound = new Sound()
+  escape = new EscapeScene(this.scene, this.level, this.sound)
   run = new Run()
   bots: Robot[] = []
   boss!: Robot
@@ -109,8 +111,8 @@ export class Game {
     const limit = this.settings.quality === 0 ? 990 : this.settings.quality === 2 ? 1900 : 1430
     const scale = Math.min(this.settings.resolution * Math.min(devicePixelRatio, 1.25), limit / Math.max(1, width))
     this.renderer.setSize(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)), false)
-    this.camera.aspect = this.viewCamera.aspect = width / Math.max(1, height)
-    this.camera.updateProjectionMatrix(); this.viewCamera.updateProjectionMatrix()
+    this.camera.aspect = this.viewCamera.aspect = this.escape.camera.aspect = width / Math.max(1, height)
+    this.camera.updateProjectionMatrix(); this.viewCamera.updateProjectionMatrix(); this.escape.camera.updateProjectionMatrix()
   }
   reset() {
     for (const robot of this.bots) robot.group.removeFromParent()
@@ -120,6 +122,7 @@ export class Game {
     }
     this.boss = this.bots.find(b => b.kind === 'boss')!
     this.level.reset(); this.effects.reset(); this.bolts.reset(); this.warnings.reset(); this.shockwave.reset(); this.guide.update(this.position, null)
+    this.escape.reset()
     this.run = new Run()
     this.position.set(0, 0, .15); this.velocity.set(0, 0, 0)
     this.yaw = this.pitch = this.kick = this.horizontalKick = 0
@@ -256,8 +259,8 @@ export class Game {
       const distance = this.level.ray(muzzleAim, destinationDistance)
       if (hit && distance >= destinationDistance - .001) {
         const bot = hit.object.userData.robot as Robot
-        const weak = bot.kind !== 'boss' && Boolean(hit.object.userData.weak)
-        const multiplier = weak ? (bot.kind === 'turret' ? 1.5 : 2) : (bot.kind === 'sentinel' ? .72 : 1)
+        const weak = Boolean(hit.object.userData.weak)
+        const multiplier = weak ? (bot.kind === 'boss' ? 1.1 : bot.kind === 'turret' ? 1.5 : 2) : (bot.kind === 'sentinel' ? .72 : 1)
         this.hitRobot(bot, w.damage * multiplier, hit.point, weak)
         destination.copy(hit.point)
       } else {
@@ -840,11 +843,12 @@ export class Game {
       this.camera.lookAt(new T.Vector3(2.7, 1.89, -36.2))
       this.camera.fov = 74; this.camera.updateProjectionMatrix()
     }
-    const p = this.camera.position
+    const camera = this.escape.visible && !title ? this.escape.camera : this.camera
+    const p = camera.position
     const ranked = this.level.lights.filter(light => light.parent?.visible).map(light => ({ light, distance: light.position.distanceToSquared(p) - light.intensity * .9 })).sort((a, b) => a.distance - b.distance)
     const lights = this.settings.quality === 0 ? 6 : this.settings.quality === 2 ? 13 : 10
     ranked.forEach(({ light }, index) => { light.visible = index < lights })
-    this.renderer.clear(); this.renderer.render(this.scene, this.camera)
-    if (!title) { this.renderer.clearDepth(); this.renderer.render(this.viewScene, this.viewCamera) }
+    this.renderer.clear(); this.renderer.render(this.scene, camera)
+    if (!title && !this.escape.visible) { this.renderer.clearDepth(); this.renderer.render(this.viewScene, this.viewCamera) }
   }
 }

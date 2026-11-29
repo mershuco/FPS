@@ -7,6 +7,7 @@ import { actions, BEST_TIME_KEY, bestTime, bindings, clock, defaults, keyLabel, 
 function byId<T extends HTMLElement = HTMLElement>(id: string) { return document.getElementById(id) as T }
 const overlay = byId('overlay')
 const hud = byId('hud')
+const exitFeed = byId('exit-feed')
 const menuNames = ['title', 'pause', 'settings', 'controls', 'result'] as const
 type Menu = typeof menuNames[number]
 let menu: Menu = 'title'
@@ -28,7 +29,7 @@ const pointer = new PointerMotion()
 
 function open(menuName: Menu) {
   menu = menuName
-  overlay.hidden = false; hud.hidden = true
+  overlay.hidden = false; hud.hidden = true; exitFeed.hidden = true
   for (const section of menuNames) byId(section + '-screen').hidden = section !== menu
   byId('scene-label').hidden = menuName !== 'title'
   remap = null
@@ -115,6 +116,9 @@ document.addEventListener('wheel', event => {
 }, { passive: false })
 const down = (action: Action) => pressed.has(settings.keys[action])
 document.addEventListener('keydown', event => {
+  if (!exitFeed.hidden && event.code === 'Escape') {
+    event.preventDefault(); finishEscapeFeed(); return
+  }
   if (remap) {
     event.preventDefault()
     const key = event.code, status = byId('bind-status')
@@ -271,6 +275,22 @@ function renderHud() {
   if (down('quick')) text('quick',
     `${game.objective}\n${keyLabel(settings.keys.interact)} 상호작용 · ${keyLabel(settings.keys.reload)} 재장전\n${keyLabel(settings.keys.swap)} 무기 교체 · ${keyLabel(settings.keys.light)} 손전등`)
 }
+function startEscapeFeed() {
+  clearInput()
+  if (document.pointerLockElement) document.exitPointerLock()
+  overlay.hidden = true; hud.hidden = true; exitFeed.hidden = false
+  game.escape.start(game.position)
+  text('feed-time', '00:00:00')
+  byId('skip-feed').focus({ preventScroll: true })
+}
+function finishEscapeFeed() {
+  if (exitFeed.hidden || ended) return
+  game.escape.finish()
+  showOutcome('escaped')
+  byId('result-screen').querySelector('button')?.focus({ preventScroll: true })
+}
+byId('skip-feed').addEventListener('click', finishEscapeFeed)
+
 function showOutcome(outcome: Outcome) {
   ended = true
   game.sound.running(false); clearInput()
@@ -309,7 +329,15 @@ function frame(now: number) {
     }
     if (now - lastHud > 52) { lastHud = now; renderHud() }
   } else accumulator = 0
-  if (game.run.outcome && !ended) showOutcome(game.run.outcome)
+  if (game.run.outcome && !ended) {
+    if (game.run.outcome !== 'escaped') showOutcome(game.run.outcome)
+    else if (!game.escape.visible) startEscapeFeed()
+    else if (game.escape.advance(elapsed)) finishEscapeFeed()
+    else {
+      const frames = game.escape.frames
+      text('feed-time', `00:${String(Math.floor(frames / 30)).padStart(2, '0')}:${String(frames % 30).padStart(2, '0')}`)
+    }
+  }
   byId('crosshair').className = [game.aimMix > .5 ? 'ads' : '', game.hitTime > 0 ? 'hit' : '', game.hitWeak ? 'weak' : ''].join(' ')
   const damage = byId('damage')
   damage.style.opacity = game.run.active ? String(game.flash * settings.flash) : '0'

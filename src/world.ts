@@ -111,12 +111,13 @@ export class Facility {
   panelLamp: T.Mesh
   relayLamp: T.Mesh
   exitLamp: T.Mesh
+  private exitDoors: T.Group[] = []
   pickups: T.Group[] = []
   navigationVersion = 0
   constructor() {
     for (const room of zones) this.room(room)
     this.solid(mat.wall, 0, 2.5, 3.15, 8.3, 5, .3)
-    this.solid(mat.wall, 0, 2.5, -80.15, 6.3, 5, .3)
+    this.escapeHatch()
     this.portal(-7, 12, '제1 냉각실', '01', '문 열기')
     this.portal(-21, 18, '중앙 냉각실', '02', '문 열기')
     this.portal(-41, 18, '정비 통로', '03', '정비 통로 개방')
@@ -162,11 +163,43 @@ export class Facility {
     this.batchSurfaces()
     this.group.updateMatrixWorld(true)
   }
+  escapeHatch() {
+    const z = -80.15
+    this.solid(mat.wall, 0, 4.02, z, 6.3, 1.96, .38)
+    for (const side of [-1, 1]) {
+      this.solid(mat.wall, side * 2.24, 1.55, z, 1.82, 3.1, .38)
+      box(this.group, mat.steel, side * 1.36, 1.56, z + .19, .19, 3.14, .22)
+      box(this.group, mat.cyan, side * 1.36, 2.14, z + .312, .048, .83, .026)
+      box(this.group, mat.dark, side * 1.52, 1.51, z - 2.46, .24, 3.05, 4.56)
+      const leaf = new T.Group()
+      this.exitDoors.push(leaf); this.group.add(leaf)
+      box(leaf, mat.dark, 0, 1.54, z, 1.34, 3.08, .13)
+      box(leaf, mat.steel, 0, 1.58, z + .072, 1.18, 2.73, .076)
+      box(leaf, mat.hazard, 0, .83, z + .119, .96, .28, .037)
+    }
+    // Keep the mission boundary at the hatch when player movement is enabled.
+    this.solid(mat.dark, 0, 1.55, z, 2.66, 3.1, .19).visible = false
+    box(this.group, mat.hazard, 0, .008, z + .29, 2.64, .019, .36)
+    box(this.group, mat.trim, 0, -.06, z - 2.48, 3.08, .12, 4.96)
+    box(this.group, mat.ceiling, 0, 3.105, z - 2.48, 3.12, .22, 4.96)
+    box(this.group, mat.wall, 0, 1.6, z - 4.85, 3.17, 3.2, .22)
+    box(this.group, mat.water, 0, 1.49, z - 4.72, 2.26, 2.49, .07)
+    for (const offset of [1.4, 3.5]) box(this.group, mat.cyan, 0, 2.98, z - offset, 2.12, .045, .19)
+    this.light(0x90f6db, 21, 10.5, .2, 2.64, z - 1.7)
+    this.light(0xaccdc3, 15, 8.4, -1.3, 3.9, -76.8)
+    sign(this.group, '비상 승강기', '06', 0, 3.64, z + .23, 2.64)
+    this.setEscapeHatch(0)
+  }
+  setEscapeHatch(progress: number) {
+    for (const [index, leaf] of this.exitDoors.entries()) {
+      leaf.position.x = (index === 0 ? -1 : 1) * (.666 + progress * 1.36)
+    }
+  }
   batchSurfaces() {
     this.group.updateMatrixWorld(true)
     const batches = new Map<string, T.Mesh[]>()
     for (const child of [...this.group.children]) {
-      if (!(child instanceof T.Mesh) || !(child.material instanceof T.Material) || !child.material.visible ||
+      if (!(child instanceof T.Mesh) || !child.visible || !(child.material instanceof T.Material) || !child.material.visible ||
           child === this.panelLamp || child === this.relayLamp || child === this.exitLamp) continue
       const room = zones.findIndex(zone => child.position.z <= zone.near && child.position.z > zone.far)
       const key = room + ':' + child.material.uuid
@@ -374,7 +407,7 @@ export class Facility {
     for (const door of this.doors) door.released = false
     for (const { cover } of this.solids) if (cover) cover.visible = true
     this.navigationVersion++
-    this.setEmitters(false)
+    this.setEmitters(false); this.setEscapeHatch(0)
     for (const item of this.pickups) item.removeFromParent()
     this.pickups.length = 0
     this.relayLamp.material = mat.amber; this.panelLamp.material = mat.dim; this.exitLamp.material = mat.amber
