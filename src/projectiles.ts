@@ -119,14 +119,14 @@ const rocketGeometry = new T.CylinderGeometry(.16, .105, .68, 7)
 const flameGeometry = new T.ConeGeometry(.135, .56, 6)
 const UP = new T.Vector3(0, 1, 0)
 
-export class CoverRocket {
+export class Rocket {
   private group = new T.Group()
   private flame = new T.Mesh(flameGeometry, mat.amber)
   private position = new T.Vector3()
   private direction = new T.Vector3()
   private remaining = 0
 
-  constructor(scene: T.Scene) {
+  constructor(scene: T.Scene, private speed = 16) {
     const body = new T.Mesh(rocketGeometry, mat.steel)
     body.position.y = -.24
     this.flame.position.y = -.81
@@ -150,7 +150,7 @@ export class CoverRocket {
 
   step(dt: number, level: Facility, impact: (point: T.Vector3, solid: Solid | null) => void) {
     if (!this.active) return
-    const distance = Math.min(this.remaining, 16 * dt)
+    const distance = Math.min(this.remaining, this.speed * dt)
     const ray = new T.Ray(this.position, this.direction)
     const wall = level.firstHit(ray, distance)
     this.position.addScaledVector(this.direction, wall?.distance ?? distance)
@@ -201,76 +201,4 @@ export class Shockwave {
   }
 
   reset() { this.ring.visible = false }
-}
-
-export class EyeLaser {
-  readonly warning = new T.Group()
-  private path = new T.Mesh(new T.BoxGeometry(1, .015, 1), mat.red)
-  private target = new T.Mesh(new T.RingGeometry(.42, .47, 40), new T.MeshBasicMaterial({ color: 0xff714a, side: T.DoubleSide }))
-  private beam = new T.Mesh(new T.CylinderGeometry(.058, .058, 1, 10), mat.white)
-  private glow = new T.Mesh(new T.CylinderGeometry(.115, .115, 1, 10),
-    new T.MeshBasicMaterial({ color: 0xff3429, transparent: true, opacity: .45, depthWrite: false }))
-  private impact = new T.Mesh(new T.SphereGeometry(.18, 10, 7), mat.amber)
-  private start = new T.Vector3()
-  private end = new T.Vector3()
-  private aim = new T.Vector3()
-  private ray = new T.Ray()
-  private hull = new T.Box3()
-  private contact = new T.Vector3()
-  private damaged = false
-  active = false
-  firing = false
-
-  constructor(scene: T.Scene) {
-    this.target.rotation.x = -Math.PI / 2
-    this.warning.add(this.path, this.target)
-    scene.add(this.warning, this.beam, this.glow, this.impact)
-    this.reset()
-  }
-
-  mark(origin: T.Vector3, player: T.Vector3) {
-    this.reset()
-    this.active = this.warning.visible = true
-    const across = new T.Vector3(player.z - origin.z, 0, origin.x - player.x).normalize()
-    const center = this.target.position.set(player.x, .048, player.z)
-    const arena = zones[4]
-    // Clip both ends at the walls while keeping the locked position on the stripe.
-    const edge = (sign: number, out: T.Vector3) => {
-      const dx = sign * across.x, dz = sign * across.z
-      const xWall = (dx > 0 ? 1 : -1) * (arena.width / 2 - .15)
-      const zWall = dz > 0 ? arena.near - .16 : arena.far + .16
-      const span = Math.max(0, Math.min(3.4, dx ? (xWall - center.x) / dx : Infinity, dz ? (zWall - center.z) / dz : Infinity))
-      out.copy(center).addScaledVector(across, span * sign)
-    }
-    edge(-1, this.start); edge(1, this.end)
-    this.path.position.lerpVectors(this.start, this.end, .5)
-    this.path.scale.set(.095, 1, this.start.distanceTo(this.end))
-    this.path.rotation.y = Math.atan2(across.x, across.z)
-  }
-
-  sweep(progress: number, origin: T.Vector3, level: Facility, player: T.Vector3, eye: number) {
-    this.firing = true
-    this.aim.lerpVectors(this.start, this.end, progress)
-    this.ray.origin.copy(origin)
-    this.ray.direction.copy(this.aim).sub(origin).normalize()
-    const distance = level.ray(this.ray, origin.distanceTo(this.aim))
-    this.ray.at(distance, this.impact.position)
-    this.impact.visible = true
-    for (const mesh of [this.beam, this.glow]) {
-      mesh.visible = true
-      mesh.position.lerpVectors(origin, this.impact.position, .5)
-      mesh.quaternion.setFromUnitVectors(UP, this.ray.direction)
-      mesh.scale.y = distance
-    }
-    this.hull.min.set(player.x - .34, player.y, player.z - .34)
-    this.hull.max.set(player.x + .34, player.y + eye + .15, player.z + .34)
-    if (this.damaged || !this.ray.intersectBox(this.hull, this.contact) || origin.distanceTo(this.contact) > distance + .001) return false
-    this.damaged = true
-    return true
-  }
-
-  reset() {
-    this.active = this.firing = this.damaged = false
-    this.warning.visible = this.beam.visible = this.glow.visible = this.impact.visible = false
-  }
 }

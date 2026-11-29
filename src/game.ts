@@ -3,7 +3,7 @@ import { Robot, Effects, weaponModel, type BossPattern } from './actors'
 import { applyDamage, bossCoverStage, BOSS_HEAD_MULTIPLIER, MAX_SHIELD, reload, Run, weapons, type Settings, type Weapon } from './state'
 import { bossBays, DRONE_HEIGHT, Facility, mat, spawns, zones, type EnemyKind, type Solid } from './world'
 import { Sound } from './sound'
-import { CoverRocket, EnemyBolts, EyeLaser, GroundWarnings, Shockwave, boltSpeed, type BoltKind } from './projectiles'
+import { EnemyBolts, GroundWarnings, Rocket, Shockwave, boltSpeed, type BoltKind } from './projectiles'
 import { FloorGuide } from './floor-guide'
 import { RobotNavigation } from './navigation'
 import { EscapeScene } from './escape-scene'
@@ -14,8 +14,10 @@ const CROUCH = 1.06
 const rocketRadius = 2.7
 const bossEntrance = 3
 const waveInterval = 1.35
+const missileRadius = 1.85
+const missileAimTime = .64
 const bossAttacks = {
-  laser: { charge: 2.3, shots: 0, interval: 0 },
+  missiles: { charge: missileAimTime, shots: 5, interval: 0 },
   burst: { charge: .67, shots: 5, interval: .13 },
   sweep: { charge: .89, shots: 11, interval: .095 },
   stomp: { charge: .85, shots: 0, interval: 0 },
@@ -25,8 +27,8 @@ const bossAttacks = {
   crossfire: { charge: .82, shots: 2, interval: .28 },
   cascade: { charge: .85, shots: 3, interval: .39 },
 } satisfies Record<BossPattern, { charge: number; shots: number; interval: number }>
-const phaseOne: BossPattern[] = ['laser', 'burst', 'sweep', 'fan']
-const phaseTwo: BossPattern[] = ['crossfire', 'cascade', 'laser', 'seekers', 'zones', 'sweep', 'fan', 'burst']
+const phaseOne: BossPattern[] = ['missiles', 'burst', 'sweep', 'fan']
+const phaseTwo: BossPattern[] = ['crossfire', 'cascade', 'missiles', 'seekers', 'zones', 'sweep', 'fan', 'burst']
 type Input = { x: number; z: number; sprint: boolean; crouch: boolean; aim: boolean; fire: boolean; click: boolean }
 type Target = { label: string; use: () => void }
 type Reinforcement = { kind: EnemyKind; x: number; z: number; entryX: number; readyAt: number }
@@ -43,10 +45,10 @@ export class Game {
   bolts = new EnemyBolts(this.scene)
   warnings = new GroundWarnings(this.scene)
   waves = Array.from({ length: 3 }, () => new Shockwave(this.scene))
-  laser = new EyeLaser(this.scene)
-  private laserEye = new T.Vector3()
+  groundMissile = new Rocket(this.scene, 21)
+  private missileVolley: { remaining: number; launchAt: number } | null = null
   crossTarget = new T.Vector3()
-  rocket = new CoverRocket(this.scene)
+  rocket = new Rocket(this.scene)
   rocketCharge: { point: T.Vector3; launchAt: number } | null = null
   rocketUsed = new Set<number>()
   sound = new Sound()
@@ -130,7 +132,7 @@ export class Game {
     this.boss = this.bots.find(b => b.kind === 'boss')!
     this.level.reset(); this.effects.reset(); this.bolts.reset(); this.warnings.reset(); this.guide.update(this.position, null)
     for (const wave of this.waves) wave.reset()
-    this.laser.reset()
+    this.groundMissile.reset(); this.missileVolley = null
     this.escape.reset()
     this.run = new Run()
     this.position.set(0, 0, .15); this.velocity.set(0, 0, 0)
@@ -308,7 +310,7 @@ export class Game {
       if (Math.random() < .3) this.level.dropHealth(bot.group.position.x, bot.group.position.z)
       if (bot.kind === 'boss') {
         for (const wave of this.waves) wave.reset()
-        this.warnings.reset(); this.laser.reset(); this.level.setEmitters(false)
+        this.warnings.reset(); this.groundMissile.reset(); this.missileVolley = null; this.level.setEmitters(false)
         this.rocket.reset(); this.rocketCharge = null; this.pendingReinforcements.length = 0; this.waveVolley = null
         this.openDoor(4)
       }
@@ -317,12 +319,14 @@ export class Game {
     }
   }
   startPhaseTwo() {
-    this.laser.reset()
     this.bossPhase = 2
     this.phaseUntil = this.run.stats.time + .9
     this.boss.overdrive = true
-    this.boss.attack = 'idle'; this.boss.cycle = 0; this.boss.next = this.phaseUntil
-    if (!this.rocketCharge && !this.rocket.active) this.warnings.reset()
+    this.boss.cycle = 0
+    if (!this.missileVolley) {
+      this.boss.attack = 'idle'; this.boss.next = this.phaseUntil
+      if (!this.rocketCharge && !this.rocket.active) this.warnings.reset()
+    }
     for (const shutter of this.level.sideShutters) shutter.opened = true
     this.queueReinforcements()
     this.sound.grit(440, .46, .28)
@@ -607,7 +611,6 @@ export class Game {
       if (this.waveSpent || this.zone !== 4 || !this.waveReinforcements.length || this.pendingReinforcements.length ||
         this.waveReinforcements.some(bot => bot.hp > 0)) return false
       this.waveSpent = true
-      this.laser.reset()
       this.waveVolley = { launched: 0, next: now + 1.05 }
       boss.attack = 'charge'
       this.level.setEmitters(false)
@@ -638,7 +641,10 @@ export class Game {
     const attack = bossAttacks[bot.pattern]
     bot.next = this.run.stats.time + attack.charge * (bot.overdrive ? .88 : 1)
     const origin = bot.group.position
-    if (bot.pattern === 'laser') this.laser.mark(origin, this.position)
+    if (bot.pattern === 'missiles') {
+      this.missileVolley = { remaining: attack.shots, launchAt: bot.next }
+      this.warnings.mark(0, this.position.x, this.position.z, missileRadius)
+    }
     if (bot.pattern === 'stomp') this.warnings.mark(0, origin.x, origin.z, 3.7)
     if (bot.pattern === 'crossfire') {
       this.crossTarget.copy(this.camera.position); this.crossTarget.y -= .41
@@ -662,19 +668,40 @@ export class Game {
     }
     this.sound.tone(bot.pattern === 'seekers' ? 795 : 150, bot.pattern === 'seekers' ? 460 : 360, .35, .17, 'triangle')
   }
-  stepEyeLaser(bot: Robot, dt: number) {
-    const now = this.run.stats.time
-    bot.yaw += T.MathUtils.clamp(angleDiff(bot.yaw, bot.aim), -4 * dt, 4 * dt)
-    bot.animate(dt, false)
-    if (now < bot.next) return
-    const progress = Math.min(1, (now - bot.next) / 1.08)
-    if (!this.laser.firing) this.sound.tone(1180, 230, .85, .24, 'sawtooth')
-    bot.core.getWorldPosition(this.laserEye)
-    if (this.laser.sweep(progress, this.laserEye, this.level, this.position, this.eye)) this.hurt(29, this.laserEye)
-    if (progress >= 1) {
-      this.laser.reset()
-      this.recover(bot)
+  stepMissileVolley(dt: number, heading: number) {
+    const volley = this.missileVolley
+    if (!volley) return false
+    const bot = this.boss, now = this.run.stats.time
+    bot.yaw += T.MathUtils.clamp(angleDiff(bot.yaw, heading), -4 * dt, 4 * dt)
+    bot.animate(dt, false); bot.group.updateMatrixWorld(true)
+    if (this.groundMissile.active) {
+      this.groundMissile.step(dt, this.level, point => {
+        this.warnings.reset()
+        this.effects.spark(point, 27, mat.amber, true)
+        this.sound.grit(255, .28, .33)
+        const height = this.position.y + this.eye * .5 - point.y
+        const distance = Math.hypot(this.position.x - point.x, height, this.position.z - point.z)
+        const damage = Math.round(33 * (1 - distance / missileRadius))
+        if (damage > 0 && this.canSee(this.camera.position, point)) this.hurt(damage, point)
+        if (volley.remaining) {
+          volley.launchAt = now + missileAimTime
+          this.sound.tone(225, 690, .31, .15, 'triangle')
+        } else {
+          this.missileVolley = null
+          this.recover(bot)
+        }
+      })
+    } else {
+      this.warnings.mark(0, this.position.x, this.position.z, missileRadius)
+      if (now >= volley.launchAt) {
+        volley.remaining--
+        const from = bot.group.localToWorld(new T.Vector3(.38, 1.5, .36))
+        this.groundMissile.launch(from, this.position.clone().setY(.055))
+        this.effects.spark(from, 6, mat.amber)
+        this.sound.grit(500, .21, .25)
+      }
     }
+    return true
   }
   explodeGround(center: T.Vector3, radius: number, damage: number) {
     this.effects.spark(center, 23, mat.amber, true)
@@ -755,8 +782,8 @@ export class Game {
       if (!this.level.blocked(p.x, p.z, height, bot.spec.height, bot.spec.radius)) p.y = height
     }
     if (bot.kind === 'boss') {
+      if (this.stepMissileVolley(dt, heading)) return
       if (!this.rocketCharge && !this.rocket.active && this.stepReinforcementShockwave(dt, heading)) return
-      if (this.laser.active) { this.stepEyeLaser(bot, dt); return }
       if (this.stepCoverAttack(dt)) return
       if (now < this.phaseUntil) {
         bot.animate(dt, false); bot.group.updateMatrixWorld(true)
@@ -819,7 +846,7 @@ export class Game {
       bot.attack = 'idle'
       bot.next = now + (bot.kind === 'boss' ? (this.bossPhase === 2 ? .14 : .39) : .26)
     }
-    const holdingAim = bot.kind === 'boss' && this.laser.active
+    const holdingAim = bot.kind === 'boss' && this.missileVolley !== null
     bot.animate(dt, !holdingAim && this.drift(bot, dx, dz, distance, visible, dt))
     bot.group.updateMatrixWorld(true)
   }

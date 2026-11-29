@@ -341,9 +341,6 @@ function frame(now: number) {
     }
   }
   byId('crosshair').className = [game.aimMix > .5 ? 'ads' : '', game.hitTime > 0 ? 'hit' : '', game.hitWeak ? 'weak' : ''].join(' ')
-  const laserWarning = game.laser.active && !game.laser.firing
-  byId('wave-warning').hidden = !game.run.active || (!game.waveVolley && !laserWarning)
-  text('wave-warning', laserWarning ? '레이저 조준' : 'WARNING!')
   const damage = byId('damage')
   const healthHaze = byId('health-haze')
   const impact = game.run.active ? game.flash * settings.flash : 0

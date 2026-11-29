@@ -54,9 +54,14 @@ export class EscapeScene {
       this.run = this.mixer.clipAction(T.AnimationClip.findByName(animations, 'Run_Shoot')!).play()
       this.run.setEffectiveWeight(0)
       this.mixer.update(0)
-      for (const [x, z, yaw, offset] of [[-1.65, -92.9, .49, .61], [1.62, -91.83, -.37, .17], [2.57, -94.3, .85, .97]]) {
+      for (const [x, z, yaw, offset, width, height] of [
+        [-1.65, -92.9, .49, .61, 1.06, 1.04],
+        [1.62, -91.83, -.37, .17, .95, .96],
+        [2.57, -94.3, .85, .97, 1.01, 1.02],
+      ]) {
         const guard = clone(model)
         guard.position.set(x, .03, z); guard.rotation.y = yaw
+        guard.scale.set(width, height, 1)
         this.pickup.add(guard)
         const shade = shadow.clone(); shade.position.set(x, .024, z); this.pickup.add(shade)
         const mixer = new T.AnimationMixer(guard)
