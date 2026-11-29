@@ -5,7 +5,7 @@ const cube = new T.BoxGeometry(1, 1, 1)
 const tube = new T.CylinderGeometry(1, 1, 1, 16)
 export type Solid = { mesh: T.Mesh; bounds: T.Box3; cover?: T.Group }
 type Shutter = { mesh: T.Group; solid: Solid; opened: boolean; travel: number; pace: number }
-export type Door = Shutter & { z: number; name: string; released: boolean }
+export type Door = Shutter & { z: number; name: string; released: boolean; locked: boolean }
 export type EnemyKind = 'guard' | 'runner' | 'turret' | 'drone' | 'sentinel' | 'boss'
 export const bossBays = [-1, 1].map(side => ({ side, x: side * 9.5, z: side < 0 ? -64.7 : -65.8 }))
 export const DRONE_HEIGHT = 2.58
@@ -67,6 +67,8 @@ export const mat = {
   floor: metal(0x526560, 'floor'), wall: metal(0x516861), ceiling: metal(0x334741), dark: metal(0x25332f),
   steel: metal(0x63756a), trim: metal(0x303f37), yellow: metal(0xa38539), hazard: metal(0xb89b48, 'hazard'),
   black: metal(0x1c2420), pale: metal(0x8e9471),
+  fatigues: metal(0x5c6950), vest: metal(0x817853),
+  skin: new T.MeshStandardMaterial({ color: 0xbf9175, roughness: .91 }),
   cyan: new T.MeshBasicMaterial({ color: 0x8cf7e1 }),
   water: new T.MeshStandardMaterial({ color: 0x51d7c5, emissive: 0x1a8a81, emissiveIntensity: 1.18, roughness: .45 }),
   red: new T.MeshBasicMaterial({ color: 0xff7951 }),
@@ -170,7 +172,7 @@ export class Facility {
       this.solid(mat.wall, side * 2.24, 1.55, z, 1.82, 3.1, .38)
       box(this.group, mat.steel, side * 1.36, 1.56, z + .19, .19, 3.14, .22)
       box(this.group, mat.cyan, side * 1.36, 2.14, z + .312, .048, .83, .026)
-      box(this.group, mat.dark, side * 1.52, 1.51, z - 2.46, .24, 3.05, 4.56)
+      box(this.group, mat.dark, side * 1.52, 1.51, z - .93, .24, 3.05, 1.57)
       const leaf = new T.Group()
       this.exitDoors.push(leaf); this.group.add(leaf)
       box(leaf, mat.dark, 0, 1.54, z, 1.34, 3.08, .13)
@@ -180,15 +182,52 @@ export class Facility {
     // Keep the mission boundary at the hatch when player movement is enabled.
     this.solid(mat.dark, 0, 1.55, z, 2.66, 3.1, .19).visible = false
     box(this.group, mat.hazard, 0, .008, z + .29, 2.64, .019, .36)
-    box(this.group, mat.trim, 0, -.06, z - 2.48, 3.08, .12, 4.96)
-    box(this.group, mat.ceiling, 0, 3.105, z - 2.48, 3.12, .22, 4.96)
-    box(this.group, mat.wall, 0, 1.6, z - 4.85, 3.17, 3.2, .22)
-    box(this.group, mat.water, 0, 1.49, z - 4.72, 2.26, 2.49, .07)
-    for (const offset of [1.4, 3.5]) box(this.group, mat.cyan, 0, 2.98, z - offset, 2.12, .045, .19)
-    this.light(0x90f6db, 21, 10.5, .2, 2.64, z - 1.7)
+    box(this.group, mat.trim, 0, -.05, z - .91, 3.08, .12, 1.85)
+    box(this.group, mat.ceiling, 0, 3.105, z - .92, 3.29, .22, 1.84)
+    box(this.group, mat.cyan, 0, 2.98, z - .85, 2.12, .045, .19)
+    this.light(0xb4def2, 24, 12, .2, 2.69, z - 1.58)
     this.light(0xaccdc3, 15, 8.4, -1.3, 3.9, -76.8)
-    sign(this.group, '비상 승강기', '06', 0, 3.64, z + .23, 2.64)
+    sign(this.group, '외부 비상구', '06', 0, 3.64, z + .23, 2.64)
+    this.escapeExterior()
     this.setEscapeHatch(0)
+  }
+  escapeExterior() {
+    const ground = metal(0x575349, 'floor')
+    const track = metal(0x575c5a, 'floor')
+    const fence = new T.MeshStandardMaterial({ color: 0x778a80, roughness: .93 })
+    box(this.group, ground, 0, -.18, -103.2, 72, .32, 47)
+    box(this.group, track, 0, -.015, -96, 6.7, .05, 32)
+    for (const x of [-2.87, 2.87]) {
+      for (let i = 0; i < 10; i++) box(this.group, mat.yellow, x, .013, -81.92 - i * 2.84, .081, .018, 1.23)
+    }
+    for (const side of [-1, 1]) {
+      box(this.group, mat.wall, side * 2.2, .3, -87.15, .68, .6, .92)
+      box(this.group, mat.steel, side * 1.97, 1.97, -87.14, .21, 3.62, .46)
+      box(this.group, mat.amber, side * 1.97, 3.53, -87.14, .29, .15, .38)
+      this.light(0xffca81, 16, 10, side * 1.91, 3.48, -87.17)
+      for (const y of [.32, 1.13, 2.02, 2.34]) box(this.group, fence, side * 7.64, y, -87.21, 11.2, .05, .047)
+      for (let i = 0; i < 20; i++) {
+        const x = side * (2.23 + i * .56)
+        box(this.group, fence, x, 1.3, -87.21, i % 5 === 0 ? .086 : .032, 2.11, .049)
+      }
+      const pole = side * 5.85
+      box(this.group, mat.steel, pole, 2.38, -83.22, .14, 4.76, .14)
+      box(this.group, mat.white, pole, 4.64, -83.31, .27, .138, .18)
+      box(this.group, mat.dark, pole, 4.767, -83.31, .4, .094, .27)
+      this.light(0xa7cfee, 38, 17, pole, 4.4, -83.52)
+    }
+    const hillGeometry = new T.ConeGeometry(1, 1, 5)
+    for (const [x, z, width, height, depth, color] of [
+      [-16, -116, 13, 11, 7, 0x263742], [-3.3, -121, 16, 8, 8, 0x253340],
+      [13.4, -115, 14, 9, 7, 0x2b4046], [22.3, -124, 12, 12, 8, 0x223039],
+      [-22, -108, 9, 6, 5, 0x394b47], [19, -108, 8, 6.1, 6, 0x344749],
+    ]) {
+      const hill = new T.Mesh(hillGeometry, new T.MeshStandardMaterial({ color, roughness: 1, flatShading: true }))
+      hill.position.set(x, height / 2 - .25, z); hill.scale.set(width, height, depth)
+      hill.rotation.y = x * .21; this.group.add(hill)
+    }
+    const moon = new T.Mesh(new T.SphereGeometry(.94, 16, 12), new T.MeshBasicMaterial({ color: 0xc9dfec, fog: false }))
+    moon.position.set(-16, 12, -122); this.group.add(moon)
   }
   setEscapeHatch(progress: number) {
     for (const [index, leaf] of this.exitDoors.entries()) {
@@ -291,7 +330,7 @@ export class Facility {
     }
     box(mesh, mat.amber, .04, 1.34, .18, .095, .38, .03)
     const solid = { mesh: slab, bounds: new T.Box3(new T.Vector3(-1.6, 0, z - .11), new T.Vector3(1.6, 2.98, z + .11)) }
-    this.solids.push(solid); this.doors.push({ mesh, solid, z, opened: false, released: false, travel: 3.06, pace: 4.15, name: action })
+    this.solids.push(solid); this.doors.push({ mesh, solid, z, opened: false, released: false, locked: false, travel: 3.06, pace: 4.15, name: action })
   }
   reinforcementBay(side: number, x: number, z: number) {
     const center = x + side * 1.64
@@ -392,8 +431,9 @@ export class Facility {
   step(dt: number) {
     for (const door of [...this.doors, ...this.sideShutters]) {
       const { mesh, solid } = door
-      if (!door.opened || mesh.position.y >= door.travel) continue
-      const delta = Math.min(dt * door.pace, door.travel - mesh.position.y)
+      const target = door.opened ? door.travel : 0
+      if (mesh.position.y === target) continue
+      const delta = T.MathUtils.clamp(target - mesh.position.y, -dt * door.pace, dt * door.pace)
       mesh.position.y += delta; solid.bounds.min.y += delta; solid.bounds.max.y += delta
       mesh.updateMatrixWorld(true)
     }
@@ -404,7 +444,10 @@ export class Facility {
       solid.bounds.max.y -= mesh.position.y
       solid.bounds.min.y = 0; mesh.position.y = 0; door.opened = false; mesh.updateMatrixWorld(true)
     }
-    for (const door of this.doors) door.released = false
+    for (const door of this.doors) {
+      door.released = false
+      door.locked = false
+    }
     for (const { cover } of this.solids) if (cover) cover.visible = true
     this.navigationVersion++
     this.setEmitters(false); this.setEscapeHatch(0)

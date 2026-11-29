@@ -18,7 +18,7 @@ const specs = {
   boss: { hp: 1050, height: 3.26, radius: .69, speed: 1.62 },
 }
 export type Attack = 'idle' | 'charge' | 'fire' | 'recover'
-export type BossPattern = 'burst' | 'sweep' | 'stomp' | 'fan' | 'seekers' | 'zones' | 'wave' | 'crossfire' | 'cascade'
+export type BossPattern = 'burst' | 'sweep' | 'stomp' | 'fan' | 'seekers' | 'zones' | 'crossfire' | 'cascade'
 
 export class Robot {
   group = new T.Group()
@@ -190,9 +190,9 @@ export function weaponModel(index: Weapon) {
     for (const side of [-1, 1]) box(model, mat.dark, side * .04, .103, -.19, .02, .043, .032)
   }
   box(model, mat.cyan, 0, .104, end + .11, .021, .031, .03)
-  const hand = box(model, mat.trim, .025, -.195, -.12, .125, .15, .166); hand.rotation.x = -.37
-  const sleeve = box(model, mat.steel, .069, -.211, .03, .157, .133, .29); sleeve.rotation.y = .32
-  if (rifle) box(model, mat.trim, -.057, -.099, -.48, .119, .093, .18)
+  const hand = box(model, mat.skin, .025, -.195, -.12, .125, .15, .166); hand.rotation.x = -.37
+  const sleeve = box(model, mat.fatigues, .069, -.211, .03, .157, .133, .29); sleeve.rotation.y = .32
+  if (rifle) box(model, mat.skin, -.057, -.099, -.48, .119, .093, .18)
   const flash = new T.Mesh(sphere, mat.amber)
   flash.position.set(0, -.027, end - .07); flash.scale.set(.073, .073, .13); flash.visible = false
   model.add(flash)

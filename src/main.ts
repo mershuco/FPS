@@ -281,6 +281,7 @@ function startEscapeFeed() {
   overlay.hidden = true; hud.hidden = true; exitFeed.hidden = false
   game.escape.start(game.position)
   text('feed-time', '00:00:00')
+  text('feed-camera', 'CAM 06'); text('feed-location', '비상 탈출구')
   byId('skip-feed').focus({ preventScroll: true })
 }
 function finishEscapeFeed() {
@@ -334,16 +335,21 @@ function frame(now: number) {
     else if (!game.escape.visible) startEscapeFeed()
     else if (game.escape.advance(elapsed)) finishEscapeFeed()
     else {
+      if (game.escape.outside) { text('feed-camera', 'CAM 07'); text('feed-location', '기지 외곽') }
       const frames = game.escape.frames
       text('feed-time', `00:${String(Math.floor(frames / 30)).padStart(2, '0')}:${String(frames % 30).padStart(2, '0')}`)
     }
   }
   byId('crosshair').className = [game.aimMix > .5 ? 'ads' : '', game.hitTime > 0 ? 'hit' : '', game.hitWeak ? 'weak' : ''].join(' ')
+  byId('wave-warning').hidden = !game.run.active || !game.wavePrelude
   const damage = byId('damage')
-  damage.style.opacity = game.run.active ? String(game.flash * settings.flash) : '0'
-  if (game.flash > 0) {
-    const angle = 90 + game.damageSide * 70
-    damage.style.background = `linear-gradient(${angle}deg,#bf423f 0%, transparent 31%, transparent 76%, #853e3244 100%)`
+  const healthHaze = byId('health-haze')
+  const impact = game.run.active ? game.flash * settings.flash : 0
+  damage.style.opacity = String(impact)
+  healthHaze.style.opacity = game.run.active ? String(Math.max(0, 1 - game.run.hp / 45)) : '0'
+  if (impact > 0) {
+    damage.style.setProperty('--impact-center', `${50 - game.damageSide * 18}%`)
+    damage.classList.toggle('health-hit', game.healthHit)
   }
   game.render(!started, now / 1000)
 }

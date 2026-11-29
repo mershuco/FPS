@@ -5,21 +5,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="data:,">
     <meta name="theme-color" content="#091211">
-    <meta name="description" content="심해 연구 시설의 보안 로봇을 돌파하고 5분 안에 탈출하는 한국어 브라우저 FPS">
-    <title>심층 냉각구역</title>
+    <meta name="description" content="AI가 반란을 일으킨 군사기지에서 5분 안에 탈출하는 한국어 브라우저 FPS">
+    <title>통제권 상실</title>
   </head>
   <body>
     <div id="view"></div>
     <div class="grade" aria-hidden="true"></div>
+    <div id="health-haze" aria-hidden="true"></div>
     <div id="damage" aria-hidden="true"></div>
 
     <main id="overlay">
-      <div class="topline"><span class="brand"><i></i> 해저 연구 시설</span><span class="critical"><i></i> 냉각 계통 이상</span></div>
+      <div class="topline"><span class="brand"><i></i> AI 군사기지</span><span class="critical"><i></i> 기지 봉쇄</span></div>
       <section id="title-screen" class="menu">
         <div class="eyebrow"><span></span> 비상 탈출 임무</div>
-        <h1>심층<br><strong>냉각구역</strong></h1>
+        <h1>통제권<br><strong>상실</strong></h1>
         <div class="title-rule"></div>
-        <p>냉각 계통이 붕괴하고 있습니다.<br>보안 잠금을 해제하고 5분 안에 탈출하세요.</p>
+        <p>군사기지의 AI가 반란을 일으켜 전투 로봇을 장악했습니다.<br>봉쇄를 돌파하고 5분 안에 기지 밖으로 탈출하세요.</p>
         <button class="primary" data-action="begin"><span>▶</span> 게임 시작 <span class="arrow">↗</span></button>
         <div class="menu-row"><button data-action="settings">설정</button><button data-action="controls">조작 방법</button></div>
         <div id="best"></div>
@@ -53,13 +54,13 @@
         <button class="back" data-action="home">← 시작 화면</button>
       </section>
       <div id="scene-label"><span class="corners"></span><span>시설 감시 영상</span><b>중앙 냉각실</b></div>
-      <footer><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 이동</span><span><kbd>마우스</kbd> 시점</span><span><kbd>E</kbd> 상호작용</span><span class="foot-right">수심 2,480 m <i></i></span></footer>
+      <footer><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 이동</span><span><kbd>마우스</kbd> 시점</span><span><kbd>E</kbd> 상호작용</span><span class="foot-right">지상 격리 구역 <i></i></span></footer>
     </main>
 
     <section id="exit-feed" aria-label="비상 탈출구 CCTV 영상" hidden>
       <div class="feed-frame" aria-hidden="true"></div>
       <div class="feed-header">
-        <span><b>CAM 06</b> <span class="feed-divider"></span> 비상 탈출구</span>
+        <span><b id="feed-camera">CAM 06</b> <span class="feed-divider"></span> <span id="feed-location">비상 탈출구</span></span>
         <span class="feed-rec"><i></i> REC</span>
       </div>
       <time id="feed-time" aria-hidden="true">00:00:00</time>
@@ -69,6 +70,7 @@
     <div id="hud" hidden>
       <div class="mission"><div><div id="zone"></div><strong id="objective"></strong></div><div id="timer">05:00</div></div>
       <div id="boss" hidden><span id="boss-label">중앙 경비체</span><div class="bar"><i id="boss-bar"></i></div></div>
+      <div id="wave-warning" role="alert" hidden>WARNING!</div>
       <div id="crosshair"></div>
       <div id="prompt" hidden><kbd id="interact-key">E</kbd> <b></b></div>
       <div id="quick" hidden></div>
