@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { Robot, Effects, weaponModel, type BossPattern } from './actors'
-import { applyDamage, bossCoverStage, BOSS_HEAD_MULTIPLIER, MAX_SHIELD, reload, Run, weapons, type Settings, type Weapon } from './state'
+import { applyDamage, bossCoverStage, BOSS_HEAD_MULTIPLIER, MAX_SHIELD, reload, roundHealth, Run, weapons, type Settings, type Weapon } from './state'
 import { bossBays, DRONE_HEIGHT, Facility, mat, spawns, zones, type EnemyKind, type Solid } from './world'
 import { Sound } from './sound'
 import { EnemyBolts, GroundWarnings, Rocket, Shockwave, boltSpeed, type BoltKind } from './projectiles'
@@ -15,9 +15,9 @@ const rocketRadius = 2.7
 const bossEntrance = 3
 const waveInterval = 1.35
 const missileRadius = 1.85
-const missileAimTime = .64
+const missileInterval = .62
+const missileThresholds = [.8, .15] as const
 const bossAttacks = {
-  missiles: { charge: missileAimTime, shots: 5, interval: 0 },
   burst: { charge: .67, shots: 5, interval: .13 },
   sweep: { charge: .89, shots: 11, interval: .095 },
   stomp: { charge: .85, shots: 0, interval: 0 },
@@ -27,8 +27,8 @@ const bossAttacks = {
   crossfire: { charge: .82, shots: 2, interval: .28 },
   cascade: { charge: .85, shots: 3, interval: .39 },
 } satisfies Record<BossPattern, { charge: number; shots: number; interval: number }>
-const phaseOne: BossPattern[] = ['missiles', 'burst', 'sweep', 'fan']
-const phaseTwo: BossPattern[] = ['crossfire', 'cascade', 'missiles', 'seekers', 'zones', 'sweep', 'fan', 'burst']
+const phaseOne: BossPattern[] = ['burst', 'sweep', 'fan']
+const phaseTwo: BossPattern[] = ['crossfire', 'cascade', 'seekers', 'zones', 'sweep', 'fan', 'burst']
 type Input = { x: number; z: number; sprint: boolean; crouch: boolean; aim: boolean; fire: boolean; click: boolean }
 type Target = { label: string; use: () => void }
 type Reinforcement = { kind: EnemyKind; x: number; z: number; entryX: number; readyAt: number }
@@ -46,6 +46,7 @@ export class Game {
   warnings = new GroundWarnings(this.scene)
   waves = Array.from({ length: 3 }, () => new Shockwave(this.scene))
   groundMissile = new Rocket(this.scene, 21)
+  private missileStage = 0
   private missileVolley: { remaining: number; launchAt: number } | null = null
   crossTarget = new T.Vector3()
   rocket = new Rocket(this.scene)
@@ -65,6 +66,7 @@ export class Game {
   eye = EYE
   kick = 0
   horizontalKick = 0
+  private weaponKick = 0
   reloadTime = 0
   reloadTotal = 0
   reloadSound = false
@@ -132,11 +134,11 @@ export class Game {
     this.boss = this.bots.find(b => b.kind === 'boss')!
     this.level.reset(); this.effects.reset(); this.bolts.reset(); this.warnings.reset(); this.guide.update(this.position, null)
     for (const wave of this.waves) wave.reset()
-    this.groundMissile.reset(); this.missileVolley = null
+    this.groundMissile.reset(); this.missileVolley = null; this.missileStage = 0
     this.escape.reset()
     this.run = new Run()
     this.position.set(0, 0, .15); this.velocity.set(0, 0, 0)
-    this.yaw = this.pitch = this.kick = this.horizontalKick = 0
+    this.yaw = this.pitch = this.kick = this.horizontalKick = this.weaponKick = 0
     this.eye = EYE; this.equipped = 0; this.aimMix = 0
     this.cooldown = this.dry = this.reloadTime = this.equipTime = this.muzzleTime = this.hitTime = this.flash = 0
     this.bobClock = this.footstep = this.zone = this.metZone = this.speed = 0
@@ -290,14 +292,15 @@ export class Game {
       if (this.settings.flash > .14) this.effects.trace(muzzle, destination, mat.amber, .012 * this.settings.flash)
       if (this.settings.quality > 0) this.effects.casing(origin.clone().addScaledVector(direction, .38).addScaledVector(side, .23).addScaledVector(up, -.23), side)
     }
-    const recoil = rifle ? .022 : .036
+    const recoil = rifle ? .027 : .041
+    this.weaponKick = Math.min(.081, this.weaponKick + (rifle ? .035 : .049) * (1 - .35 * this.aimMix))
     this.kick = Math.min(.074, this.kick + recoil * (1 - .42 * this.aimMix) * (.45 + .55 * this.settings.shake))
     this.horizontalKick += (Math.random() - .5) * recoil * .49 * this.settings.shake
     this.sound.shot(!rifle)
   }
   hitRobot(bot: Robot, damage: number, point: T.Vector3, weak: boolean) {
     if (bot.hp <= 0) return
-    bot.hp -= damage; bot.recoil = 1; this.run.stats.hits++
+    bot.hp = roundHealth(bot.hp - damage); bot.recoil = 1; this.run.stats.hits++
     this.hitTime = .18; this.hitWeak = weak
     this.effects.spark(point, weak ? 12 : 7, weak ? mat.cyan : mat.amber)
     this.sound.tone(weak ? 1140 : 540, weak ? 750 : 255, .1, weak ? .22 : .11, 'triangle')
@@ -641,10 +644,6 @@ export class Game {
     const attack = bossAttacks[bot.pattern]
     bot.next = this.run.stats.time + attack.charge * (bot.overdrive ? .88 : 1)
     const origin = bot.group.position
-    if (bot.pattern === 'missiles') {
-      this.missileVolley = { remaining: attack.shots, launchAt: bot.next }
-      this.warnings.mark(0, this.position.x, this.position.z, missileRadius)
-    }
     if (bot.pattern === 'stomp') this.warnings.mark(0, origin.x, origin.z, 3.7)
     if (bot.pattern === 'crossfire') {
       this.crossTarget.copy(this.camera.position); this.crossTarget.y -= .41
@@ -669,9 +668,18 @@ export class Game {
     this.sound.tone(bot.pattern === 'seekers' ? 795 : 150, bot.pattern === 'seekers' ? 460 : 360, .35, .17, 'triangle')
   }
   stepMissileVolley(dt: number, heading: number) {
-    const volley = this.missileVolley
-    if (!volley) return false
     const bot = this.boss, now = this.run.stats.time
+    if (!this.missileVolley) {
+      const threshold = missileThresholds[this.missileStage]
+      if (threshold === undefined || this.zone !== 4 || bot.hp > roundHealth(bot.spec.hp * threshold) ||
+          this.rocketCharge || this.rocket.active) return false
+      this.missileStage++
+      bot.attack = 'charge'
+      this.missileVolley = { remaining: 5, launchAt: now }
+      this.warnings.reset()
+      this.level.setEmitters(false)
+    }
+    const volley = this.missileVolley
     bot.yaw += T.MathUtils.clamp(angleDiff(bot.yaw, heading), -4 * dt, 4 * dt)
     bot.animate(dt, false); bot.group.updateMatrixWorld(true)
     if (this.groundMissile.active) {
@@ -684,22 +692,20 @@ export class Game {
         const damage = Math.round(33 * (1 - distance / missileRadius))
         if (damage > 0 && this.canSee(this.camera.position, point)) this.hurt(damage, point)
         if (volley.remaining) {
-          volley.launchAt = now + missileAimTime
-          this.sound.tone(225, 690, .31, .15, 'triangle')
+          volley.launchAt = now + missileInterval
         } else {
           this.missileVolley = null
           this.recover(bot)
         }
       })
-    } else {
-      this.warnings.mark(0, this.position.x, this.position.z, missileRadius)
-      if (now >= volley.launchAt) {
-        volley.remaining--
-        const from = bot.group.localToWorld(new T.Vector3(.38, 1.5, .36))
-        this.groundMissile.launch(from, this.position.clone().setY(.055))
-        this.effects.spark(from, 6, mat.amber)
-        this.sound.grit(500, .21, .25)
-      }
+    } else if (now >= volley.launchAt) {
+      volley.remaining--
+      const target = this.position.clone().setY(.055)
+      const from = bot.group.localToWorld(new T.Vector3(.38, 1.5, .36))
+      this.groundMissile.launch(from, target)
+      this.warnings.mark(0, target.x, target.z, missileRadius)
+      this.effects.spark(from, 6, mat.amber)
+      this.sound.grit(500, .21, .25)
     }
     return true
   }
@@ -782,8 +788,8 @@ export class Game {
       if (!this.level.blocked(p.x, p.z, height, bot.spec.height, bot.spec.radius)) p.y = height
     }
     if (bot.kind === 'boss') {
+      if (!this.missileVolley && !this.rocketCharge && !this.rocket.active && this.stepReinforcementShockwave(dt, heading)) return
       if (this.stepMissileVolley(dt, heading)) return
-      if (!this.rocketCharge && !this.rocket.active && this.stepReinforcementShockwave(dt, heading)) return
       if (this.stepCoverAttack(dt)) return
       if (now < this.phaseUntil) {
         bot.animate(dt, false); bot.group.updateMatrixWorld(true)
@@ -846,8 +852,7 @@ export class Game {
       bot.attack = 'idle'
       bot.next = now + (bot.kind === 'boss' ? (this.bossPhase === 2 ? .14 : .39) : .26)
     }
-    const holdingAim = bot.kind === 'boss' && this.missileVolley !== null
-    bot.animate(dt, !holdingAim && this.drift(bot, dx, dz, distance, visible, dt))
+    bot.animate(dt, this.drift(bot, dx, dz, distance, visible, dt))
     bot.group.updateMatrixWorld(true)
   }
   updateGear(dt: number, aim: boolean, sprint: boolean) {
@@ -859,8 +864,8 @@ export class Game {
     const motion = Math.min(1, this.speed / 4) * this.settings.bob
     w.model.position.set(T.MathUtils.lerp(.255, 0, aimMix) + Math.sin(this.bobClock) * .025 * motion,
       T.MathUtils.lerp(-.248, weapon === 0 ? -.145 : -.122, aimMix) - .17 * roll - .22 * switchDip - (sprint ? .054 : 0) + Math.cos(this.bobClock * 2) * .012 * motion,
-      T.MathUtils.lerp(-.18, -.11, aimMix) + this.kick * .68)
-    w.model.rotation.set(-this.kick * 1.58 + roll * .47, -roll * .55 + (sprint ? -.2 : 0), -.065 * (1 - aimMix) + roll * .32)
+      T.MathUtils.lerp(-.18, -.11, aimMix) + this.kick * .33 + this.weaponKick)
+    w.model.rotation.set(-this.kick * 1.05 - this.weaponKick * 1.3 + roll * .47, -roll * .55 + (sprint ? -.2 : 0), -.065 * (1 - aimMix) + roll * .32)
     w.flash.visible = this.muzzleTime > 0 && this.settings.flash > 0
     w.flash.scale.setScalar(.093 * this.settings.flash * (1 + Math.random() * .4))
     this.gear[0].model.visible = weapon === 0; this.gear[1].model.visible = weapon === 1
@@ -873,6 +878,7 @@ export class Game {
     this.cooldown = Math.max(-.03, this.cooldown - dt); this.dry -= dt
     this.equipTime = Math.max(0, this.equipTime - dt); this.muzzleTime = Math.max(0, this.muzzleTime - dt)
     this.kick *= Math.exp(-17 * dt); this.horizontalKick *= Math.exp(-17 * dt)
+    this.weaponKick *= Math.exp(-21 * dt)
     this.hitTime -= dt; this.flash = Math.max(0, this.flash - dt * 2.9)
     if (this.reloadTime > 0) {
       this.reloadTime = Math.max(0, this.reloadTime - dt)

@@ -10,13 +10,14 @@ export function reload(ammo: Ammo, weapon: Weapon) {
   ammo.mag = weapons[weapon].capacity
 }
 export const BEST_TIME_KEY = 'cooling-best-v2'
+export const roundHealth = (value: number) => Math.round(value * 100) / 100
 export const BOSS_HEAD_MULTIPLIER = 1.1
-export const BOSS_HEALTH = Math.round(weapons[0].damage * BOSS_HEAD_MULTIPLIER * weapons[0].capacity / .4)
+export const BOSS_HEALTH = roundHealth(weapons[0].damage * BOSS_HEAD_MULTIPLIER * weapons[0].capacity / .25)
 export const MAX_SHIELD = 50
 
 export function bossCoverStage(hp: number, maximum: number) {
   if (hp <= 0) return null
-  return ([.25, .5, .75] as const).find(stage => hp <= maximum * stage) ?? null
+  return ([.25, .5, .75] as const).find(stage => hp <= roundHealth(maximum * stage)) ?? null
 }
 export function applyDamage(vitals: { hp: number; shield: number }, damage: number) {
   const absorbed = Math.min(vitals.shield, damage)

@@ -72,6 +72,7 @@ h2{font-size:clamp(2rem,4.6vw,3.8rem);letter-spacing:-.06em;line-height:1.12;mar
 .bar i{height:100%;width:100%;display:block;background:#79e3c2;transform-origin:left}
 #boss-bar{background:#ff9561}
 #boss.phase-two #boss-bar{background:#ff674d}
+#wave-warning{position:absolute;top:24%;left:50%;transform:translateX(-50%);padding:.42rem 1rem;border-block:1px solid #ff805a;background:#20120dea;color:#ffd0ad;font:bold clamp(1.3rem,3.4vw,2.4rem)/1 var(--mono);letter-spacing:.14em;text-shadow:0 0 12px #ff66338a}
 #hp-bar{background:var(--gold)}
 #crosshair{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:23px;height:23px;filter:drop-shadow(0 1px 1px #021510);--reticle:#eafbf0}
 #crosshair::before,#crosshair::after{content:"";position:absolute;inset:0}
