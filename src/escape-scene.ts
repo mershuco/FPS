@@ -1,11 +1,13 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { clone } from 'three/addons/utils/SkeletonUtils.js'
+import { extractionVehicle } from './extraction-vehicle'
 import type { Facility } from './world'
 import type { Sound } from './sound'
 
-const duration = 6.15
+const duration = 7.7
 const runningStart = .4
-const runningEnd = 5.65
+const runningEnd = 6.2
 const ramp = .65
 const stepLength = 1.14
 const operatorUrl = new URL('./assets/field-operator.glb', import.meta.url).href
@@ -13,6 +15,8 @@ const operatorUrl = new URL('./assets/field-operator.glb', import.meta.url).href
 export class EscapeScene {
   readonly camera = new T.PerspectiveCamera(52, 1, .05, 67)
   private actor = new T.Group()
+  private pickup = new T.Group()
+  private guards: T.AnimationMixer[] = []
   private mixer?: T.AnimationMixer
   private idle?: T.AnimationAction
   private run?: T.AnimationAction
@@ -36,21 +40,37 @@ export class EscapeScene {
       new T.MeshBasicMaterial({ map: new T.CanvasTexture(canvas), transparent: true, depthWrite: false }))
     shadow.rotation.x = -Math.PI / 2
     this.actor.add(shadow)
-    scene.add(this.actor)
+    const carrier = extractionVehicle()
+    carrier.position.set(.65, .03, -96)
+    carrier.rotation.y = -.22
+    this.pickup.add(carrier)
+    scene.add(this.actor, this.pickup)
+    level.light(0xffe1a8, 39, 15, 1, 4.3, -93.1)
+    level.light(0xb5d6f1, 29, 14, 4, 4.7, -97.2)
     new GLTFLoader().load(operatorUrl, ({ scene: model, animations }) => {
       this.actor.add(model)
       this.mixer = new T.AnimationMixer(model)
-      this.idle = this.mixer.clipAction(T.AnimationClip.findByName(animations, 'Idle_Neutral')!).play()
-      this.run = this.mixer.clipAction(T.AnimationClip.findByName(animations, 'Run')!).play()
+      this.idle = this.mixer.clipAction(T.AnimationClip.findByName(animations, 'Idle_Gun')!).play()
+      this.run = this.mixer.clipAction(T.AnimationClip.findByName(animations, 'Run_Shoot')!).play()
       this.run.setEffectiveWeight(0)
       this.mixer.update(0)
+      for (const [x, z, yaw, offset] of [[-1.65, -92.9, .49, .61], [1.62, -91.83, -.37, .17], [2.57, -94.3, .85, .97]]) {
+        const guard = clone(model)
+        guard.position.set(x, .03, z); guard.rotation.y = yaw
+        this.pickup.add(guard)
+        const shade = shadow.clone(); shade.position.set(x, .024, z); this.pickup.add(shade)
+        const mixer = new T.AnimationMixer(guard)
+        mixer.clipAction(this.idle.getClip()).play()
+        mixer.update(offset)
+        this.guards.push(mixer)
+      }
     }, undefined, () => { this.assetFailed = true })
     this.reset()
   }
 
   private cameraAt(outside: boolean) {
     this.outside = outside
-    if (outside) this.camera.position.set(-3.9, 3.36, -86.7)
+    if (outside) this.camera.position.set(5.35, 4.8, -86.25)
     else this.camera.position.set(2.33, 2.96, -79.52)
   }
 
@@ -62,10 +82,11 @@ export class EscapeScene {
     const points = [
       start, new T.Vector3(lane, 0, start.z), new T.Vector3(lane, 0, Math.min(start.z, -78.94)),
       new T.Vector3(0, 0, -79.91), new T.Vector3(0, 0, -82.5),
-      new T.Vector3(-.57, 0, -87.49), new T.Vector3(-2.64, 0, -92.7),
+      new T.Vector3(-.57, 0, -87.49), new T.Vector3(-.45, 0, -90.45), new T.Vector3(-.28, 0, -91.56),
     ]
     this.route = new T.CatmullRomCurve3(points.filter((p, i) => !i || p.distanceToSquared(points[i - 1]) > .001))
     this.cameraAt(false)
+    this.pickup.visible = true
     this.visible = this.actor.visible = true
     this.pose(0, 0, 0)
     this.sound.tone(815, 580, .19, .11, 'triangle')
@@ -83,6 +104,11 @@ export class EscapeScene {
     }
     this.focus.copy(this.actor.position)
     this.focus.y = 1.07
+    if (this.outside) {
+      const reveal = T.MathUtils.smoothstep(-this.actor.position.z, 84, 90) * .45
+      this.focus.x *= 1 - reveal
+      this.focus.z = T.MathUtils.lerp(this.focus.z, -95.6, reveal)
+    }
     this.camera.lookAt(this.focus)
     const weight = T.MathUtils.smoothstep(speed, .05, 2.35)
     this.idle?.setEffectiveWeight(1 - weight)
@@ -91,6 +117,7 @@ export class EscapeScene {
       this.run.setEffectiveTimeScale(speed * this.run.getClip().duration / (2 * stepLength))
     }
     this.mixer?.update(dt)
+    if (this.outside) for (const guard of this.guards) guard.update(dt)
   }
 
   advance(dt: number) {
@@ -122,11 +149,11 @@ export class EscapeScene {
   finish() {
     this.elapsed = duration
     this.level.setEscapeHatch(0)
-    this.actor.visible = false
+    this.pickup.visible = this.actor.visible = false
   }
 
   reset() {
-    this.visible = this.actor.visible = false
+    this.pickup.visible = this.visible = this.actor.visible = false
     this.elapsed = 0
     this.cameraAt(false)
   }

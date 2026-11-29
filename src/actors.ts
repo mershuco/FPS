@@ -18,7 +18,7 @@ const specs = {
   boss: { hp: BOSS_HEALTH, height: 3.26, radius: .69, speed: 1.62 },
 }
 export type Attack = 'idle' | 'charge' | 'fire' | 'recover'
-export type BossPattern = 'burst' | 'sweep' | 'stomp' | 'fan' | 'seekers' | 'zones' | 'crossfire' | 'cascade'
+export type BossPattern = 'laser' | 'burst' | 'sweep' | 'stomp' | 'fan' | 'seekers' | 'zones' | 'crossfire' | 'cascade'
 
 export class Robot {
   group = new T.Group()
