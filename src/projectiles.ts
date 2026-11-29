@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { mat, type Facility, type Solid } from './world'
+import { mat, zones, type Facility, type Solid } from './world'
 
 export type BoltKind = 'standard' | 'heavy' | 'seeking' | 'cross'
 const styles = {
@@ -171,6 +171,7 @@ export class Shockwave {
   private ring = new T.Mesh(new T.RingGeometry(.938, 1, 100), new T.MeshBasicMaterial({
     color: 0xff83ec, side: T.DoubleSide, transparent: true, opacity: .88, depthWrite: false,
   }))
+  private readonly maxRadius = Math.hypot(zones[4].width, zones[4].near - zones[4].far)
   private radius = 0
   private hit = false
 
@@ -196,7 +197,7 @@ export class Shockwave {
       this.hit = true; onHit(this.ring.position)
     }
     this.ring.scale.setScalar(this.radius)
-    if (this.radius > 29) this.reset()
+    if (this.radius > this.maxRadius) this.reset()
   }
 
   reset() { this.ring.visible = false }

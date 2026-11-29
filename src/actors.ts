@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { box, DRONE_HEIGHT, mat, type EnemyKind } from './world'
-import type { Weapon } from './state'
+import { BOSS_HEALTH, type Weapon } from './state'
 
 const sphere = new T.SphereGeometry(1, 8, 5)
 const outline = new T.MeshBasicMaterial({
@@ -15,7 +15,7 @@ const specs = {
   turret: { hp: 90, height: 1.6, radius: .34, speed: 0 },
   drone: { hp: 66, height: .62, radius: .55, speed: 3.05 },
   sentinel: { hp: 152, height: 2.13, radius: .46, speed: 1.75 },
-  boss: { hp: 1050, height: 3.26, radius: .69, speed: 1.62 },
+  boss: { hp: BOSS_HEALTH, height: 3.26, radius: .69, speed: 1.62 },
 }
 export type Attack = 'idle' | 'charge' | 'fire' | 'recover'
 export type BossPattern = 'burst' | 'sweep' | 'stomp' | 'fan' | 'seekers' | 'zones' | 'crossfire' | 'cascade'
@@ -190,9 +190,25 @@ export function weaponModel(index: Weapon) {
     for (const side of [-1, 1]) box(model, mat.dark, side * .04, .103, -.19, .02, .043, .032)
   }
   box(model, mat.cyan, 0, .104, end + .11, .021, .031, .03)
-  const hand = box(model, mat.skin, .025, -.195, -.12, .125, .15, .166); hand.rotation.x = -.37
-  const sleeve = box(model, mat.fatigues, .069, -.211, .03, .157, .133, .29); sleeve.rotation.y = .32
-  if (rifle) box(model, mat.skin, -.057, -.099, -.48, .119, .093, .18)
+  const form = (material: T.Material, x: number, y: number, z: number, rx: number, ry: number, rz: number) => {
+    const mesh = new T.Mesh(sphere, material)
+    mesh.position.set(x, y, z); mesh.scale.set(rx, ry, rz); model.add(mesh)
+    return mesh
+  }
+  form(mat.fatigues, .095, -.224, .075, .084, .079, .20).rotation.y = .32
+  form(mat.skin, .064, -.195, -.084, .053, .052, .084)
+  form(mat.skin, .053, -.176, -.143, .048, .069, .065).rotation.x = -.26
+  form(mat.skin, -.018, -.153, -.142, .024, .025, .059).rotation.y = -.35
+  for (let finger = 0; finger < 4; finger++) {
+    form(mat.skin, .014, -.128 - finger * .027, -.206 + finger * .008, .051 - finger * .003, .017, .021)
+  }
+  if (rifle) {
+    form(mat.fatigues, -.133, -.175, -.333, .068, .071, .155).rotation.y = -.48
+    form(mat.skin, -.081, -.115, -.45, .052, .046, .086).rotation.y = -.36
+    for (let finger = 0; finger < 4; finger++) {
+      form(mat.skin, -.014, -.113, -.511 + finger * .027, .063, .024, .018)
+    }
+  }
   const flash = new T.Mesh(sphere, mat.amber)
   flash.position.set(0, -.027, end - .07); flash.scale.set(.073, .073, .13); flash.visible = false
   model.add(flash)

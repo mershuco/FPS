@@ -265,7 +265,7 @@ function renderHud() {
   text('ammo', run.ammo[equipped].mag); text('reserve', ' / ∞')
   text('weapon-state', game.reloadTime > 0 ? '재장전 중' : game.equipTime > 0 ? '무기 교체 중' : '')
   byId('boss').hidden = game.zone !== 4 || game.boss.hp <= 0
-  text('boss-label', game.bossPhase === 2 ? '중앙 경비체 · 2페이즈' : '중앙 경비체')
+  text('boss-label', game.bossPhase === 2 ? 'AI 지휘 기체 · 2페이즈' : 'AI 지휘 기체')
   byId('boss').classList.toggle('phase-two', game.bossPhase === 2)
   bar('boss-bar', game.boss.hp / game.boss.spec.hp)
   const prompt = byId('prompt')

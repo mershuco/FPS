@@ -2,21 +2,21 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
 const cube = new T.BoxGeometry(1, 1, 1)
-const tube = new T.CylinderGeometry(1, 1, 1, 16)
 export type Solid = { mesh: T.Mesh; bounds: T.Box3; cover?: T.Group }
 type Shutter = { mesh: T.Group; solid: Solid; opened: boolean; travel: number; pace: number }
 export type Door = Shutter & { z: number; name: string; released: boolean; locked: boolean }
 export type EnemyKind = 'guard' | 'runner' | 'turret' | 'drone' | 'sentinel' | 'boss'
-export const bossBays = [-1, 1].map(side => ({ side, x: side * 9.5, z: side < 0 ? -64.7 : -65.8 }))
+export const bossRoomWidth = 22
+export const bossBays = [-1, 1].map(side => ({ side, x: side * bossRoomWidth / 2, z: side < 0 ? -64.7 : -65.8 }))
 export const DRONE_HEIGHT = 2.58
 export type Zone = { label: string; near: number; far: number; width: number }
 export const zones: Zone[] = [
-  { label: '진입실', near: 3, far: -7, width: 8 },
-  { label: '제1 냉각실', near: -7, far: -21, width: 12 },
-  { label: '중앙 냉각실', near: -21, far: -41, width: 18 },
-  { label: '정비 통로', near: -41, far: -51, width: 7.2 },
-  { label: '최종 제어실', near: -51, far: -73, width: 19 },
-  { label: '비상 탈출실', near: -73, far: -80, width: 6 },
+  { label: '경비 초소', near: 3, far: -7, width: 8 },
+  { label: '드론 관제실', near: -7, far: -21, width: 12 },
+  { label: '명령 중계실', near: -21, far: -41, width: 18 },
+  { label: '지휘동 연결로', near: -41, far: -51, width: 7.2 },
+  { label: '자율 지휘실', near: -51, far: -73, width: bossRoomWidth },
+  { label: '외곽 출입소', near: -73, far: -80, width: 6 },
 ]
 export const spawns: [EnemyKind, number, number, number, boolean?][] = [
   ['guard', -4.9, -19.25, 1], ['guard', 4.92, -20.37, 1],
@@ -67,10 +67,9 @@ export const mat = {
   floor: metal(0x526560, 'floor'), wall: metal(0x516861), ceiling: metal(0x334741), dark: metal(0x25332f),
   steel: metal(0x63756a), trim: metal(0x303f37), yellow: metal(0xa38539), hazard: metal(0xb89b48, 'hazard'),
   black: metal(0x1c2420), pale: metal(0x8e9471),
-  fatigues: metal(0x5c6950), vest: metal(0x817853),
+  fatigues: metal(0x5c6950),
   skin: new T.MeshStandardMaterial({ color: 0xbf9175, roughness: .91 }),
   cyan: new T.MeshBasicMaterial({ color: 0x8cf7e1 }),
-  water: new T.MeshStandardMaterial({ color: 0x51d7c5, emissive: 0x1a8a81, emissiveIntensity: 1.18, roughness: .45 }),
   red: new T.MeshBasicMaterial({ color: 0xff7951 }),
   violet: new T.MeshBasicMaterial({ color: 0xff7ce8 }),
   amber: new T.MeshBasicMaterial({ color: 0xf3bd66 }),
@@ -80,11 +79,6 @@ export const mat = {
 export function box(parent: T.Object3D, m: T.Material, x: number, y: number, z: number, w: number, h: number, d: number) {
   const mesh = new T.Mesh(cube, m)
   mesh.position.set(x, y, z); mesh.scale.set(w, h, d); parent.add(mesh)
-  return mesh
-}
-function cylinder(parent: T.Object3D, m: T.Material, x: number, y: number, z: number, r: number, h: number) {
-  const mesh = new T.Mesh(tube, m)
-  mesh.position.set(x, y, z); mesh.scale.set(r, h, r); parent.add(mesh)
   return mesh
 }
 function sign(parent: T.Object3D, label: string, code: string, x: number, y: number, z: number, w = 3.35) {
@@ -120,19 +114,19 @@ export class Facility {
     for (const room of zones) this.room(room)
     this.solid(mat.wall, 0, 2.5, 3.15, 8.3, 5, .3)
     this.escapeHatch()
-    this.portal(-7, 12, '제1 냉각실', '01', '문 열기')
-    this.portal(-21, 18, '중앙 냉각실', '02', '문 열기')
-    this.portal(-41, 18, '정비 통로', '03', '정비 통로 개방')
-    this.portal(-51, 19, '최종 제어실', '04', '제어실 진입')
-    this.portal(-73, 19, '비상 탈출실', '05', '탈출실 개방')
+    this.portal(-7, 12, '드론 관제실', '01', '문 열기')
+    this.portal(-21, 18, '명령 중계실', '02', '문 열기')
+    this.portal(-41, 18, '지휘동 연결로', '03', '지휘동 연결로 개방')
+    this.portal(-51, bossRoomWidth, '자율 지휘실', '04', '지휘실 진입')
+    this.portal(-73, bossRoomWidth, '외곽 출입소', '05', '외곽 출입소 개방')
 
     for (const bay of bossBays) this.reinforcementBay(bay.side, bay.x, bay.z)
     for (const side of [-1, 1]) for (const z of [-57.4, -68.7]) {
       const mount = new T.Group(); this.group.add(mount)
-      box(mount, mat.dark, side * 9.32, 1.35, z, .3, .54, .74)
-      box(mount, mat.steel, side * 9.12, 1.35, z, .28, .36, .48)
-      const lamp = box(mount, mat.dim, side * 8.965, 1.35, z, .04, .21, .3)
-      this.bossEmitters.push({ muzzle: new T.Vector3(side * 8.88, 1.35, z), lamp })
+      box(mount, mat.dark, side * (bossRoomWidth / 2 - .18), 1.35, z, .3, .54, .74)
+      box(mount, mat.steel, side * (bossRoomWidth / 2 - .38), 1.35, z, .28, .36, .48)
+      const lamp = box(mount, mat.dim, side * (bossRoomWidth / 2 - .535), 1.35, z, .04, .21, .3)
+      this.bossEmitters.push({ muzzle: new T.Vector3(side * (bossRoomWidth / 2 - .62), 1.35, z), lamp })
     }
     this.divider(0, -11.05, 3.2, 2.6)
     this.divider(-.1, -25.4, 2.45, 2.73)
@@ -140,28 +134,27 @@ export class Facility {
     this.divider(-1.35, -47.45, 1.7, 2.35)
     this.divider(0, -54.5, 2.8, 2.65)
     this.crate(2.1, -56.35, 1.5, 1.25)
-    this.tank(-4.45, -17.6, 1, 3.65)
-    this.tank(4.7, -18.93, .88, 3.6)
+    this.droneDisplay()
+    this.serverRack(-4.45, -17.6, 1, 3.65)
+    this.serverRack(4.7, -18.93, .88, 3.6)
     this.crate(-3.65, -13.1, 1.7, 1.2); this.crate(3.1, -15.2, 1.85, 1.3)
-    this.tank(-6.25, -27.3, 1.33, 3.9)
-    this.tank(5.4, -28.7, 1.35, 4.2)
-    this.tank(-6.25, -35.3, 1.23, 3.95)
-    this.tank(6.1, -36.1, 1.3, 3.95)
+    this.serverRack(-6.25, -27.3, 1.33, 3.9)
+    this.serverRack(5.4, -28.7, 1.35, 4.2)
+    this.serverRack(-6.25, -35.3, 1.23, 3.95)
+    this.serverRack(6.1, -36.1, 1.3, 3.95)
     this.crate(-3.75, -31.5, 2.1, 1.3); this.crate(4.1, -33.6, 2.3, 1.32)
     this.crate(-3.4, -38.7, 2.15, 1.4); this.crate(3.55, -25.75, 1.85, 1.32)
     this.relayLamp = this.terminal(this.relay, mat.amber)
     this.panelLamp = this.terminal(this.panel, mat.dim)
     this.exitLamp = this.terminal(this.exit, mat.amber)
-    sign(this.group, '우회 전원', 'A', this.relay.x, 1.63, this.relay.z - .34, 1.31)
-    sign(this.group, '냉각 제어', 'B', this.panel.x, 1.63, this.panel.z - .34, 1.31)
+    sign(this.group, '명령망 차단', 'A', this.relay.x, 1.63, this.relay.z - .34, 1.31)
+    sign(this.group, '봉쇄 해제', 'B', this.panel.x, 1.63, this.panel.z - .34, 1.31)
     for (const [x, z] of [[-3.7, -58.3], [3.7, -58.3], [-4.8, -66.4], [4.8, -66.4]]) this.pillar(x, z)
     this.crate(-6.5, -62, 2.5, 1.4); this.crate(6.6, -62, 2.5, 1.4)
     this.crate(-5.6, -69.8, 2.5, 1.31); this.crate(5.6, -69.8, 2.5, 1.31)
-    this.tank(-7.6, -70.3, .85, 3.2); this.tank(7.6, -70.3, .85, 3.2)
+    this.serverRack(-7.6, -70.3, .85, 3.2); this.serverRack(7.6, -70.3, .85, 3.2)
 
-    box(this.group, mat.dark, -2.75, 2.15, -6.81, 1.45, .9, .2)
-    box(this.group, mat.water, -2.75, 2.15, -6.69, 1.19, .63, .12)
-    for (const x of [-3.16, -2.75, -2.34]) box(this.group, mat.steel, x, 2.15, -6.59, .065, .68, .075)
+    sign(this.group, '지휘권 박탈', 'AI', -2.75, 2.12, -6.68, 1.75)
     this.batchSurfaces()
     this.group.updateMatrixWorld(true)
   }
@@ -194,6 +187,19 @@ export class Facility {
   escapeExterior() {
     const ground = metal(0x575349, 'floor')
     const track = metal(0x575c5a, 'floor')
+    for (const [material, across, along] of [[ground, 30, 20], [track, 3, 15]] as const) {
+      const map = material.map!
+      map.wrapS = map.wrapT = T.RepeatWrapping
+      map.repeat.set(across, along)
+    }
+    for (const side of [-1, 1]) {
+      for (let bay = 0; bay < 6; bay++) {
+        const x = side * (4.68 + bay * 3.12)
+        box(this.group, mat.wall, x, 2.42, -79.99, 3.12, 4.86, .32)
+        box(this.group, mat.steel, x, 4.76, -80.18, 3.12, .18, .12)
+        box(this.group, mat.trim, x, .25, -80.21, 3.12, .5, .19)
+      }
+    }
     const fence = new T.MeshStandardMaterial({ color: 0x778a80, roughness: .93 })
     box(this.group, ground, 0, -.18, -103.2, 72, .32, 47)
     box(this.group, track, 0, -.015, -96, 6.7, .05, 32)
@@ -372,27 +378,46 @@ export class Facility {
       box(parent, mat.cyan, x + side * (w / 2 - .09), h - .65, z + .27, .04, .33, .035)
     }
   }
-  tank(x: number, z: number, r: number, h: number) {
+  droneDisplay() {
+    const canvas = document.createElement('canvas')
+    canvas.width = 384; canvas.height = 160
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#152c2a'; ctx.fillRect(0, 0, 384, 160)
+    ctx.strokeStyle = '#416a60'
+    for (const radius of [18, 38, 63]) {
+      ctx.beginPath(); ctx.arc(82, 80, radius, 0, Math.PI * 2); ctx.stroke()
+    }
+    ctx.fillStyle = '#91d4b8'; ctx.font = 'bold 17px monospace'
+    ctx.fillText('기지 방공망', 170, 40)
+    ctx.fillStyle = '#ffac73'; ctx.fillText('아군 식별 중지', 170, 72)
+    for (const [i, x, y] of [[0, 49, 52], [1, 94, 71], [2, 99, 108], [3, 61, 85]]) {
+      ctx.fillRect(x, y, 5, 5)
+      ctx.fillRect(171, 91 + i * 11, 106 - i * 14, 3)
+    }
+    const map = new T.CanvasTexture(canvas)
+    map.colorSpace = T.SRGBColorSpace
+    map.magFilter = T.NearestFilter
+    box(this.group, mat.black, 0, 1.74, -10.76, 2.4, 1.07, .13)
+    const screen = new T.Mesh(new T.PlaneGeometry(2.25, .94), new T.MeshBasicMaterial({ map }))
+    screen.position.set(0, 1.74, -10.68); this.group.add(screen)
+  }
+  serverRack(x: number, z: number, r: number, h: number) {
     const parent = this.coverGroup(z)
-    this.solid(mat.dark, x, h / 2, z, r * 1.58, h, r * 1.58, parent).material = new T.MeshBasicMaterial({ visible: false })
-    cylinder(parent, mat.dark, x, .17, z, r * 1.18, .34)
-    cylinder(parent, mat.steel, x, .45, z, r * 1.02, .53)
-    cylinder(parent, mat.water, x, h * .5, z, r * .96, h - .98)
-    for (const [y, size] of [[.78, .19], [h - 1.04, .16], [h - .37, .23], [h - .15, .26]]) {
-      cylinder(parent, mat.dark, x, y, z, r * 1.015, size)
+    const width = r * 1.58
+    this.solid(mat.trim, x, h / 2, z, width, h, width, parent)
+    box(parent, mat.steel, x, h - .12, z, width + .08, .24, width + .08)
+    box(parent, mat.black, x, .12, z, width + .08, .24, width + .08)
+    for (const side of [-1, 1]) {
+      const face = z + side * (width / 2 + .018)
+      for (let row = 0; row < 8; row++) {
+        const y = .4 + row * (h - .83) / 7
+        box(parent, mat.black, x, y, face, width * .88, (h - .83) / 9, .042)
+        box(parent, mat.steel, x - width * .12, y, face + side * .028, width * .49, .035, .017)
+        box(parent, row % 3 ? mat.cyan : mat.amber, x + width * .32, y, face + side * .03, .076, .042, .018)
+      }
+      box(parent, mat.dark, x + side * width * .38, (h + 5) / 2, z, .14, 5 - h, .26)
     }
-    cylinder(parent, mat.steel, x, h - .31, z, r * .93, .48)
-    cylinder(parent, mat.dark, x, (5 + h) / 2, z, r * .28, 5 - h)
-    for (let i = 0; i < 6; i++) {
-      const a = i * Math.PI / 3
-      const bx = x + Math.sin(a) * r * .99, bz = z + Math.cos(a) * r * .99
-      const brace = box(parent, mat.steel, bx, h / 2, bz, .12, h - .57, .16)
-      brace.rotation.y = a
-      const meter = box(parent, mat.cyan, bx + Math.sin(a) * .095, h * .39, bz + Math.cos(a) * .095, .05, h * .30, .028)
-      meter.rotation.y = a
-    }
-    this.light(0x47e7c5, 19, 8.3, x, 2.38, z + r * 1.48, parent)
-    this.light(0x40cbbb, 11, 6, x + (x < 0 ? r : -r), 1.03, z, parent)
+    this.light(0x64bab1, 12, 7.3, x, 2.1, z + width * .8, parent)
   }
   crate(x: number, z: number, w: number, d: number) {
     const parent = this.coverGroup(z)

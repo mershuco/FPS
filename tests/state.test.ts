@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { applyDamage, bossCoverStage, clock, reload, Run } from '../src/state.ts'
+import { applyDamage, bossCoverStage, BOSS_HEAD_MULTIPLIER, BOSS_HEALTH, clock, reload, Run, weapons } from '../src/state.ts'
 import { PointerMotion } from '../src/pointer.ts'
 
 test('spare magazines are unlimited and each weapon retains its own magazine', () => {
@@ -15,6 +15,12 @@ test('spare magazines are unlimited and each weapon retains its own magazine', (
   assert.equal(ammo[1].mag, 3)
   reload(ammo[1], 1)
   assert.equal(ammo[1].mag, 12)
+})
+
+test('a full rifle magazine of boss headshots deals 40 percent of maximum health', () => {
+  const rifle = weapons[0]
+  const damage = rifle.capacity * rifle.damage * BOSS_HEAD_MULTIPLIER
+  assert.ok(Math.abs(damage / BOSS_HEALTH - .4) < 1e-10)
 })
 
 test('pointer lock rejects recentering and invalid samples while preserving ordinary motion', () => {

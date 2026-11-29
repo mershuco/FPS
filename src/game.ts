@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { Robot, Effects, weaponModel, type BossPattern } from './actors'
-import { applyDamage, bossCoverStage, MAX_SHIELD, reload, Run, weapons, type Settings, type Weapon } from './state'
+import { applyDamage, bossCoverStage, BOSS_HEAD_MULTIPLIER, MAX_SHIELD, reload, Run, weapons, type Settings, type Weapon } from './state'
 import { bossBays, DRONE_HEIGHT, Facility, mat, spawns, zones, type EnemyKind, type Solid } from './world'
 import { Sound } from './sound'
 import { CoverRocket, EnemyBolts, GroundWarnings, Shockwave, boltSpeed, type BoltKind } from './projectiles'
@@ -273,7 +273,7 @@ export class Game {
       if (hit && distance >= destinationDistance - .001) {
         const bot = hit.object.userData.robot as Robot
         const weak = Boolean(hit.object.userData.weak)
-        const multiplier = weak ? (bot.kind === 'boss' ? 1.1 : bot.kind === 'turret' ? 1.5 : 2) : (bot.kind === 'sentinel' ? .72 : 1)
+        const multiplier = weak ? (bot.kind === 'boss' ? BOSS_HEAD_MULTIPLIER : bot.kind === 'turret' ? 1.5 : 2) : (bot.kind === 'sentinel' ? .72 : 1)
         this.hitRobot(bot, w.damage * multiplier, hit.point, weak)
         destination.copy(hit.point)
       } else {
@@ -324,12 +324,11 @@ export class Game {
   }
   queueReinforcements() {
     const readyAt = this.run.stats.time + 1.03
-    const entryDepth = 7.45
     for (const { side, x, z } of bossBays) {
       this.pendingReinforcements.push(
-        { kind: 'runner', x: x + side * 1.44, z: z + 1.04, entryX: side * entryDepth, readyAt },
-        { kind: 'guard', x: x + side * 1.92, z, entryX: side * entryDepth, readyAt: readyAt + .42 },
-        { kind: side < 0 ? 'drone' : 'sentinel', x: x + side * 2.4, z: z - 1.02, entryX: side * entryDepth, readyAt: readyAt + .84 },
+        { kind: 'runner', x: x + side * 1.44, z: z + 1.04, entryX: x - side * 2.05, readyAt },
+        { kind: 'guard', x: x + side * 1.92, z, entryX: x - side * 2.05, readyAt: readyAt + .42 },
+        { kind: side < 0 ? 'drone' : 'sentinel', x: x + side * 2.4, z: z - 1.02, entryX: x - side * 2.05, readyAt: readyAt + .84 },
       )
     }
     this.releaseReinforcements()
@@ -390,7 +389,7 @@ export class Game {
       goal.distanceTo(p) < radius && goal.clone().sub(p).normalize().dot(heading) > dot
     if (this.zone === 2 && !this.living(2)) {
       if (!this.relayOnline && near(this.level.relay, 2.55, .49)) return {
-        label: '우회 전원 연결',
+        label: 'AI 명령망 차단',
         use: () => {
           this.relayOnline = true
           this.level.relayLamp.material = mat.cyan; this.level.panelLamp.material = mat.amber
@@ -398,7 +397,7 @@ export class Game {
         },
       }
       if (this.relayOnline && !this.panelUnlocked && near(this.level.panel, 2.65, .52)) return {
-        label: '냉각 잠금 해제',
+        label: '지휘동 봉쇄 해제',
         use: () => {
           this.panelUnlocked = true; this.level.panelLamp.material = mat.cyan
           this.openDoor(2)
@@ -639,11 +638,13 @@ export class Game {
       this.level.setEmitters(true)
     }
     if (bot.pattern === 'zones' || bot.pattern === 'cascade') {
-      const center = this.position, x = T.MathUtils.clamp(center.x, -7.4, 7.4), z = T.MathUtils.clamp(center.z, -71, -53)
+      const arena = zones[4], half = arena.width / 2
+      const x = T.MathUtils.clamp(this.position.x, 2.1 - half, half - 2.1)
+      const z = T.MathUtils.clamp(this.position.z, arena.far + 2, arena.near - 2)
       if (bot.pattern === 'zones') {
         this.warnings.mark(0, x, z, 2.55)
-        this.warnings.mark(1, T.MathUtils.clamp(x - 3.1, -8, 8), z - 1.45, 1.86)
-        this.warnings.mark(2, T.MathUtils.clamp(x + 3.1, -8, 8), z + 1.45, 1.86)
+        this.warnings.mark(1, T.MathUtils.clamp(x - 3.1, 1.5 - half, half - 1.5), z - 1.45, 1.86)
+        this.warnings.mark(2, T.MathUtils.clamp(x + 3.1, 1.5 - half, half - 1.5), z + 1.45, 1.86)
       } else {
         const dx = x > 0 ? -1 : 1
         const dz = z > -62 ? -1 : 1
@@ -856,22 +857,22 @@ export class Game {
     this.guide.update(this.position, switchReady ? (this.relayOnline ? this.level.panel : this.level.relay) : null)
   }
   get objective() {
-    if (this.zone === 0) return '제1 냉각실로 진입'
+    if (this.zone === 0) return '드론 관제실로 진입'
     if (this.zone === 1) {
       const count = this.living(1)
-      return count ? `제1 냉각실 확보 · 적 ${count}기` : '중앙 냉각실로 이동'
+      return count ? `드론 관제실 확보 · 적 ${count}기` : '명령 중계실로 이동'
     }
     if (this.zone === 2) {
       const count = this.living(2)
-      if (count) return `중앙 냉각실 확보 · 적 ${count}기`
-      if (this.panelUnlocked) return '정비 통로로 이동'
-      return this.relayOnline ? '오른쪽 제어 패널에서 냉각 잠금 해제' : '왼쪽 단말기에서 우회 전원 연결'
+      if (count) return `명령 중계실 확보 · 적 ${count}기`
+      if (this.panelUnlocked) return '지휘동 연결로로 이동'
+      return this.relayOnline ? '오른쪽 제어 패널에서 지휘동 봉쇄 해제' : '왼쪽 단말기에서 AI 명령망 차단'
     }
     if (this.zone === 3) {
       const count = this.living(3)
-      return count ? `정비 통로 확보 · 적 ${count}기` : '최종 제어실로 이동'
+      return count ? `지휘동 연결로 확보 · 적 ${count}기` : '자율 지휘실로 이동'
     }
-    return this.boss.hp > 0 ? '중앙 경비체 무력화' : '비상 탈출 장치 작동'
+    return this.boss.hp > 0 ? 'AI 지휘 기체 무력화' : '비상 탈출 장치 작동'
   }
   render(title: boolean, time: number) {
     if (title) {

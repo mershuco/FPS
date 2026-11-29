@@ -10,6 +10,8 @@ export function reload(ammo: Ammo, weapon: Weapon) {
   ammo.mag = weapons[weapon].capacity
 }
 export const BEST_TIME_KEY = 'cooling-best-v2'
+export const BOSS_HEAD_MULTIPLIER = 1.1
+export const BOSS_HEALTH = Math.round(weapons[0].damage * BOSS_HEAD_MULTIPLIER * weapons[0].capacity / .4)
 export const MAX_SHIELD = 50
 
 export function bossCoverStage(hp: number, maximum: number) {
