@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 const cube = new T.BoxGeometry(1, 1, 1)
 export type Solid = { mesh: T.Mesh; bounds: T.Box3; cover?: T.Group }
 type Shutter = { mesh: T.Group; solid: Solid; opened: boolean; travel: number; pace: number }
-export type Door = Shutter & { z: number; name: string; released: boolean; locked: boolean }
+export type Door = Shutter & { z: number; name: string; locked: boolean }
 export type EnemyKind = 'guard' | 'runner' | 'turret' | 'drone' | 'sentinel' | 'boss'
 export const bossRoomWidth = 22
 export const bossBays = [-1, 1].map(side => ({ side, x: side * bossRoomWidth / 2, z: side < 0 ? -64.7 : -65.8 }))
@@ -336,7 +336,7 @@ export class Facility {
     }
     box(mesh, mat.amber, .04, 1.34, .18, .095, .38, .03)
     const solid = { mesh: slab, bounds: new T.Box3(new T.Vector3(-1.6, 0, z - .11), new T.Vector3(1.6, 2.98, z + .11)) }
-    this.solids.push(solid); this.doors.push({ mesh, solid, z, opened: false, released: false, locked: false, travel: 3.06, pace: 4.15, name: action })
+    this.solids.push(solid); this.doors.push({ mesh, solid, z, opened: false, locked: false, travel: 3.06, pace: 4.15, name: action })
   }
   reinforcementBay(side: number, x: number, z: number) {
     const center = x + side * 1.64
@@ -469,10 +469,7 @@ export class Facility {
       solid.bounds.max.y -= mesh.position.y
       solid.bounds.min.y = 0; mesh.position.y = 0; door.opened = false; mesh.updateMatrixWorld(true)
     }
-    for (const door of this.doors) {
-      door.released = false
-      door.locked = false
-    }
+    for (const door of this.doors) door.locked = false
     for (const { cover } of this.solids) if (cover) cover.visible = true
     this.navigationVersion++
     this.setEmitters(false); this.setEscapeHatch(0)

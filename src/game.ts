@@ -12,7 +12,8 @@ const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos
 const EYE = 1.66
 const CROUCH = 1.06
 const rocketRadius = 2.7
-const bossEntrance = 3
+const entryDepth = .62
+const sealedDoorClearance = .51
 const waveInterval = 1.35
 const missileRadius = 1.85
 const missileInterval = .62
@@ -96,7 +97,6 @@ export class Game {
   raycaster = new T.Raycaster()
   zone = 0
   speed = 0
-  metZone = 0
   lastTimer = 300
   constructor(public host: HTMLElement, public settings: Settings) {
     this.renderer = new T.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' })
@@ -126,13 +126,14 @@ export class Game {
     this.camera.updateProjectionMatrix(); this.viewCamera.updateProjectionMatrix(); this.escape.camera.updateProjectionMatrix()
   }
   reset() {
+    this.level.reset()
     for (const robot of this.bots) robot.group.removeFromParent()
     this.bots = []; for (const spawn of spawns) {
       const bot = this.spawn(...spawn)
       if (bot.kind === 'drone') bot.group.position.y = 1.74
     }
     this.boss = this.bots.find(b => b.kind === 'boss')!
-    this.level.reset(); this.effects.reset(); this.bolts.reset(); this.warnings.reset(); this.guide.update(this.position, null)
+    this.effects.reset(); this.bolts.reset(); this.warnings.reset(); this.guide.update(this.position, null)
     for (const wave of this.waves) wave.reset()
     this.groundMissile.reset(); this.missileVolley = null; this.missileStage = 0
     this.escape.reset()
@@ -141,7 +142,7 @@ export class Game {
     this.yaw = this.pitch = this.kick = this.horizontalKick = this.weaponKick = 0
     this.eye = EYE; this.equipped = 0; this.aimMix = 0
     this.cooldown = this.dry = this.reloadTime = this.equipTime = this.muzzleTime = this.hitTime = this.flash = 0
-    this.bobClock = this.footstep = this.zone = this.metZone = this.speed = 0
+    this.bobClock = this.footstep = this.zone = this.speed = 0
     this.damagedAt = -10; this.prompt = null; this.panelUnlocked = this.relayOnline = false
     this.bossPhase = 1; this.phaseUntil = 0; this.rocket.reset(); this.rocketCharge = null; this.rocketUsed.clear()
     this.waveReinforcements.length = this.pendingReinforcements.length = 0
@@ -153,6 +154,7 @@ export class Game {
   }
   spawn(kind: EnemyKind, x: number, z: number, zone: number, reinforced = false) {
     const robot = new Robot(kind, x, z, zone, reinforced)
+    robot.group.visible = zone === 0 || this.level.doors[zone - 1].locked
     this.bots.push(robot); this.scene.add(robot.group)
     robot.group.updateMatrixWorld(true)
     return robot
@@ -183,21 +185,16 @@ export class Game {
     this.velocity.x = T.MathUtils.damp(this.velocity.x, ix * c + iz * s, 14, dt)
     this.velocity.z = T.MathUtils.damp(this.velocity.z, iz * c - ix * s, 14, dt)
     const p = this.position, x = p.x + this.velocity.x * dt
-    const door = this.level.doors[bossEntrance]
+    const door = this.level.doors[this.zone - 1]
     const nextZ = p.z + this.velocity.z * dt
-    const z = door.locked && p.z < door.z ? Math.min(nextZ, door.z - .51) : nextZ
+    const z = door?.locked && p.z < door.z ? Math.min(nextZ, door.z - sealedDoorClearance) : nextZ
     const free = (nextX: number, nextZ: number) =>
       !this.level.blocked(nextX, nextZ, p.y, targetEye + .12, .31) &&
-      !this.bots.some(bot => bot.hp > 0 && p.y < bot.group.position.y + bot.spec.height - .12 &&
+      !this.bots.some(bot => bot.group.visible && bot.hp > 0 && p.y < bot.group.position.y + bot.spec.height - .12 &&
         p.y + targetEye + .12 > bot.group.position.y &&
         Math.hypot(nextX - bot.group.position.x, nextZ - bot.group.position.z) < bot.spec.radius + .31)
     if (free(x, p.z)) p.x = x
     if (free(p.x, z)) p.z = z
-    if (door.opened && !door.locked && p.z <= door.z - .62) {
-      this.releaseRoom(bossEntrance)
-      door.locked = true; door.opened = false
-      this.sound.grit(355, .46, .24); this.sound.tone(99, 46, .45, .20, 'triangle')
-    }
     if (p.y > 0 || this.velocity.y > 0) {
       this.velocity.y -= 12.6 * dt
       const y = Math.max(0, p.y + this.velocity.y * dt)
@@ -211,12 +208,7 @@ export class Game {
       if ((this.footstep -= dt) < 0) { this.footstep = 1.56 / this.speed; this.sound.grit(490, .08, crouching ? .045 : .11) }
     } else this.bobClock = T.MathUtils.damp(this.bobClock, Math.round(this.bobClock / Math.PI) * Math.PI, 10, dt)
     this.zone = Math.max(0, zones.findIndex(room => p.z > room.far && p.z <= room.near))
-    if (this.zone > this.metZone) {
-      this.metZone = this.zone
-      if (this.zone === 3) for (const bot of this.bots) {
-        if (bot.zone === 3) this.alert(bot)
-      }
-    }
+    this.enterRoom(this.zone)
   }
   jump(crouch: boolean) {
     if (this.position.y > .02 || crouch) return
@@ -262,7 +254,7 @@ export class Game {
     const block = this.level.ray(aim, 52)
     this.raycaster.set(origin, direction)
     this.raycaster.far = block
-    const targets = this.bots.filter(b => b.hp > 0).flatMap(b => b.targets)
+    const targets = this.bots.filter(b => b.group.visible && b.hp > 0).flatMap(b => b.targets)
     const hit = this.raycaster.intersectObjects(targets, false)[0]
     const destination = hit?.point.clone() ?? aim.at(block, new T.Vector3())
     const clearance = Math.min(.62, origin.distanceTo(destination) * .65)
@@ -366,7 +358,7 @@ export class Game {
     })
   }
   alert(bot: Robot) {
-    if (bot.hp <= 0) return
+    if (!bot.group.visible || bot.hp <= 0) return
     bot.known.copy(this.position)
     if (bot.alerted) return
     bot.alerted = true
@@ -378,21 +370,19 @@ export class Game {
     door.opened = true
     this.sound.grit(485, .36, .19); this.sound.tone(115, 45, .4, .13, 'triangle')
   }
-  releaseRoom(index: number) {
-    const door = this.level.doors[index]
-    if (door.released) return
-    door.released = true
+  enterRoom(zone: number) {
+    const door = this.level.doors[zone - 1]
+    if (!door?.opened || this.position.z > door.z - entryDepth) return
+    door.locked = true
+    door.opened = false
+    this.sound.grit(355, .46, .24); this.sound.tone(99, 46, .45, .20, 'triangle')
     for (const bot of this.bots) {
-      if (bot.hp <= 0 || bot.zone !== index + 1) continue
+      if (bot.hp <= 0 || bot.zone !== zone) continue
+      bot.group.visible = true
       const p = bot.group.position
       bot.readyAt = this.run.stats.time + .23 + (bot.variation + 1) * .51
       bot.next = Math.max(bot.next, bot.readyAt + .48)
-      if (bot.zone === 3 || bot.zone === 4 || Math.hypot(p.x, p.z - door.z) <= 12) this.alert(bot)
-    }
-  }
-  releaseOpenedRooms() {
-    for (const [index, door] of this.level.doors.entries()) {
-      if (door.opened && door.mesh.position.y >= door.travel - .001) this.releaseRoom(index)
+      if (bot.kind === 'boss' || Math.hypot(p.x - this.position.x, p.z - this.position.z) <= 12) this.alert(bot)
     }
   }
   living(zone: number) { return this.bots.filter(bot => bot.zone === zone && bot.hp > 0 && bot.kind !== 'boss').length }
@@ -591,7 +581,7 @@ export class Game {
     this.rocketCharge = { point, launchAt: now + .76 }
     boss.attack = 'idle'; boss.next = now; this.level.setEmitters(false)
     this.warnings.reset()
-    this.warnings.mark(0, point.x, point.z, rocketRadius)
+    this.warnings.mark(0, point.x, point.z, rocketRadius, 'missile')
     this.sound.tone(230, 685, .55, .2, 'triangle')
     return true
   }
@@ -654,14 +644,14 @@ export class Game {
       const x = T.MathUtils.clamp(this.position.x, 2.1 - half, half - 2.1)
       const z = T.MathUtils.clamp(this.position.z, arena.far + 2, arena.near - 2)
       if (bot.pattern === 'zones') {
-        this.warnings.mark(0, x, z, 2.55)
-        this.warnings.mark(1, T.MathUtils.clamp(x - 3.1, 1.5 - half, half - 1.5), z - 1.45, 1.86)
-        this.warnings.mark(2, T.MathUtils.clamp(x + 3.1, 1.5 - half, half - 1.5), z + 1.45, 1.86)
+        this.warnings.mark(0, x, z, 2.55, 'missile')
+        this.warnings.mark(1, T.MathUtils.clamp(x - 3.1, 1.5 - half, half - 1.5), z - 1.45, 1.86, 'missile')
+        this.warnings.mark(2, T.MathUtils.clamp(x + 3.1, 1.5 - half, half - 1.5), z + 1.45, 1.86, 'missile')
       } else {
         const dx = x > 0 ? -1 : 1
         const dz = z > -62 ? -1 : 1
         for (let index = 0; index < 3; index++) {
-          this.warnings.mark(index, x + dx * index * 2.35, z + dz * index * 1.65, 2.13)
+          this.warnings.mark(index, x + dx * index * 2.35, z + dz * index * 1.65, 2.13, 'missile')
         }
       }
     }
@@ -702,9 +692,9 @@ export class Game {
       volley.remaining--
       const target = this.position.clone().setY(.055)
       const from = bot.group.localToWorld(new T.Vector3(.38, 1.5, .36))
-      this.groundMissile.launch(from, target)
-      this.warnings.mark(0, target.x, target.z, missileRadius)
-      this.effects.spark(from, 6, mat.amber)
+      this.groundMissile.launch(from, target, .38)
+      this.warnings.mark(0, target.x, target.z, missileRadius, 'missile')
+      this.effects.spark(from, 12, mat.amber)
       this.sound.grit(500, .21, .25)
     }
     return true
@@ -761,7 +751,9 @@ export class Game {
     }
   }
   stepRobot(bot: Robot, dt: number) {
+    if (!bot.group.visible) return
     if (bot.hp <= 0) { bot.animate(dt, false); return }
+    if (bot.zone !== this.zone) return
     const p = bot.group.position, now = this.run.stats.time
     const dx = this.position.x - p.x, dz = this.position.z - p.z, distance = Math.hypot(dx, dz)
     const heading = Math.atan2(dx, dz)
@@ -774,11 +766,7 @@ export class Game {
       bot.animate(dt, moving); bot.group.updateMatrixWorld(true)
       return
     }
-    const adjacent = Math.abs(bot.zone - this.zone) === 1
-    const connected = adjacent && this.level.doors[Math.min(bot.zone, this.zone)].opened &&
-      this.level.doors[Math.min(bot.zone, this.zone)].released
-    const waitingForDoor = bot.zone > 0 && !this.level.doors[bot.zone - 1].released
-    if (waitingForDoor || (bot.zone !== this.zone && !connected) || now < bot.readyAt) {
+    if (now < bot.readyAt) {
       bot.animate(dt, false); bot.group.updateMatrixWorld(true)
       return
     }
@@ -890,7 +878,7 @@ export class Game {
       this.sound.tone(557, 380, .22, .20, 'triangle')
     }
     this.lastTimer = remaining
-    this.level.step(dt); this.move(dt, input); this.releaseOpenedRooms()
+    this.level.step(dt); this.move(dt, input)
     this.updateGear(dt, input.aim && !sprint && !this.reloadTime && !this.equipTime, sprint)
     this.updateCamera()
     if (this.equipped === 0 ? input.fire || input.click : input.click) this.fire()

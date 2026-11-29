@@ -87,22 +87,58 @@ export class EnemyBolts {
 
 const warningGeometry = new T.RingGeometry(.87, 1, 44)
 const warningMaterial = new T.MeshBasicMaterial({ color: 0xff9864, side: T.DoubleSide, transparent: true, opacity: .72, depthWrite: false })
+const warningDisc = new T.PlaneGeometry(2, 2)
+function missileWarningMaterial() {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 128
+  const ctx = canvas.getContext('2d')!
+  ctx.translate(64, 64)
+  ctx.beginPath()
+  ctx.arc(0, 0, 61, 0, Math.PI * 2)
+  ctx.fillStyle = '#e53c1866'; ctx.fill()
+  ctx.lineWidth = 5; ctx.strokeStyle = '#ff6233'; ctx.stroke()
+  ctx.beginPath()
+  ctx.arc(0, 0, 54, 0, Math.PI * 2)
+  ctx.lineWidth = 3; ctx.strokeStyle = '#ffe3a3'; ctx.stroke()
+  ctx.lineWidth = 3; ctx.strokeStyle = '#fff2d3'
+  for (let quarter = 0; quarter < 4; quarter++) {
+    ctx.beginPath()
+    ctx.moveTo(0, 26); ctx.lineTo(0, 48); ctx.stroke()
+    ctx.rotate(Math.PI / 2)
+  }
+  ctx.beginPath()
+  ctx.arc(0, 0, 15, 0, Math.PI * 2)
+  ctx.stroke()
+  const map = new T.CanvasTexture(canvas)
+  map.colorSpace = T.SRGBColorSpace
+  return new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false, fog: false, toneMapped: false })
+}
+
 export class GroundWarnings {
-  private rings: { mesh: T.Mesh; radius: number }[] = []
+  private rings: { mesh: T.Mesh; radius: number; missile: boolean }[] = []
+  private missileMaterial = missileWarningMaterial()
   constructor(scene: T.Scene) {
     for (let i = 0; i < 3; i++) {
       const mesh = new T.Mesh(warningGeometry, warningMaterial)
       mesh.rotation.x = -Math.PI / 2; mesh.visible = false; scene.add(mesh)
-      this.rings.push({ mesh, radius: 0 })
+      this.rings.push({ mesh, radius: 0, missile: false })
     }
   }
-  mark(index: number, x: number, z: number, radius: number) {
-    const ring = this.rings[index]
-    ring.mesh.position.set(x, .027, z); ring.radius = radius
+  mark(index: number, x: number, z: number, radius: number, kind: 'standard' | 'missile' = 'standard') {
+    const ring = this.rings[index], missile = kind === 'missile'
+    ring.radius = radius; ring.missile = missile
+    ring.mesh.geometry = missile ? warningDisc : warningGeometry
+    ring.mesh.material = missile ? this.missileMaterial : warningMaterial
+    ring.mesh.position.set(x, .032 + .002 * index, z)
     ring.mesh.scale.setScalar(radius); ring.mesh.visible = true
   }
   pulse(now: number) {
     warningMaterial.opacity = .57 + Math.sin(now * 21) * .19
+    this.missileMaterial.opacity = .93 + Math.sin(now * 16) * .07
+  }
+  missileThreatAt(player: T.Vector3) {
+    return this.rings.some(({ mesh, radius, missile }) => missile && mesh.visible &&
+      Math.hypot(player.x - mesh.position.x, player.z - mesh.position.z) <= radius)
   }
   strike(index: number, explode: (position: T.Vector3, radius: number) => void) {
     const ring = this.rings[index]
@@ -125,6 +161,7 @@ export class Rocket {
   private position = new T.Vector3()
   private direction = new T.Vector3()
   private remaining = 0
+  private flightSpeed = 0
 
   constructor(scene: T.Scene, private speed = 16) {
     const body = new T.Mesh(rocketGeometry, mat.steel)
@@ -138,10 +175,11 @@ export class Rocket {
 
   get active() { return this.group.visible }
 
-  launch(from: T.Vector3, target: T.Vector3) {
+  launch(from: T.Vector3, target: T.Vector3, minimumFlightTime = 0) {
     this.position.copy(from)
     this.direction.copy(target).sub(from)
     this.remaining = this.direction.length()
+    this.flightSpeed = minimumFlightTime > 0 ? Math.min(this.speed, this.remaining / minimumFlightTime) : this.speed
     this.direction.normalize()
     this.group.quaternion.setFromUnitVectors(UP, this.direction)
     this.group.position.copy(this.position)
@@ -150,7 +188,7 @@ export class Rocket {
 
   step(dt: number, level: Facility, impact: (point: T.Vector3, solid: Solid | null) => void) {
     if (!this.active) return
-    const distance = Math.min(this.remaining, this.speed * dt)
+    const distance = Math.min(this.remaining, this.flightSpeed * dt)
     const ray = new T.Ray(this.position, this.direction)
     const wall = level.firstHit(ray, distance)
     this.position.addScaledVector(this.direction, wall?.distance ?? distance)
