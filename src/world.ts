@@ -6,7 +6,7 @@ export type Solid = { mesh: T.Mesh; bounds: T.Box3; cover?: T.Group }
 type Shutter = { mesh: T.Group; solid: Solid; opened: boolean; travel: number; pace: number }
 export type Door = Shutter & { z: number; name: string; locked: boolean }
 export type EnemyKind = 'guard' | 'runner' | 'turret' | 'drone' | 'sentinel' | 'boss'
-export const bossRoomWidth = 22
+const bossRoomWidth = 30
 export const bossBays = [-1, 1].map(side => ({ side, x: side * bossRoomWidth / 2, z: side < 0 ? -64.7 : -65.8 }))
 export const DRONE_HEIGHT = 2.58
 export type Zone = { label: string; near: number; far: number; width: number }
@@ -21,9 +21,8 @@ export const zones: Zone[] = [
 export const spawns: [EnemyKind, number, number, number, boolean?][] = [
   ['guard', -4.9, -19.25, 1], ['guard', 4.92, -20.37, 1],
   ['runner', -.15, -13.4, 1], ['drone', .49, -17.4, 1],
-  ['guard', -7.37, -29.45, 2], ['guard', 6.75, -31.06, 2], ['guard', -7.23, -36.95, 2],
-  ['runner', -.48, -30.2, 2], ['runner', 7.35, -32.76, 2],
-  ['drone', -6.78, -38.21, 2], ['drone', 6.93, -38.48, 2], ['sentinel', -.59, -39.01, 2],
+  ['guard', -7.37, -29.45, 2], ['guard', 6.75, -31.06, 2],
+  ['runner', -.48, -30.2, 2], ['drone', 6.93, -38.48, 2], ['sentinel', -.59, -39.01, 2],
   ['runner', 1.15, -46.12, 3], ['guard', 1.58, -49.74, 3],
   ['drone', -1.32, -49.0, 3], ['turret', -1.65, -49.72, 3],
   ['boss', 0, -66.6, 4],
@@ -153,6 +152,16 @@ export class Facility {
     this.crate(-6.5, -62, 2.5, 1.4); this.crate(6.6, -62, 2.5, 1.4)
     this.crate(-5.6, -69.8, 2.5, 1.31); this.crate(5.6, -69.8, 2.5, 1.31)
     this.serverRack(-7.6, -70.3, .85, 3.2); this.serverRack(7.6, -70.3, .85, 3.2)
+    for (const side of [-1, 1]) {
+      this.divider(side * 9.6, -57.7, 3.2, 2.23)
+      this.crate(side * 10.35, -68.65, 2.85, 1.52)
+      for (const z of [-55.9, -63.35, -70.4]) {
+        box(this.group, mat.steel, side * 11.45, 4.82, z, 4.2, .28, .46)
+        box(this.group, mat.cyan, side * 11.45, 4.666, z, 3.65, .035, .23)
+        this.light(0xa1e3d4, 17, 9, side * 11.3, 4.44, z)
+      }
+    }
+
 
     sign(this.group, '지휘권 박탈', 'AI', -2.75, 2.12, -6.68, 1.75)
     this.batchSurfaces()

@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { mat, zones, type Facility, type Solid } from './world'
+import { box, mat, zones, type Facility, type Solid } from './world'
 
 export type BoltKind = 'standard' | 'heavy' | 'seeking' | 'cross'
 const styles = {
@@ -129,7 +129,7 @@ export class GroundWarnings {
     ring.radius = radius; ring.missile = missile
     ring.mesh.geometry = missile ? warningDisc : warningGeometry
     ring.mesh.material = missile ? this.missileMaterial : warningMaterial
-    ring.mesh.position.set(x, .032 + .002 * index, z)
+    ring.mesh.position.set(x, (missile ? .10 : .032) + .002 * index, z)
     ring.mesh.scale.setScalar(radius); ring.mesh.visible = true
   }
   pulse(now: number) {
@@ -151,8 +151,10 @@ export class GroundWarnings {
   reset() { for (const { mesh } of this.rings) mesh.visible = false }
 }
 
-const rocketGeometry = new T.CylinderGeometry(.16, .105, .68, 7)
-const flameGeometry = new T.ConeGeometry(.135, .56, 6)
+const rocketBody = new T.CylinderGeometry(.22, .255, .86, 10)
+const rocketNose = new T.ConeGeometry(.22, .34, 10)
+const engineBand = new T.CylinderGeometry(.262, .262, .13, 10)
+const flameGeometry = new T.ConeGeometry(.195, .78, 8)
 const UP = new T.Vector3(0, 1, 0)
 
 export class Rocket {
@@ -164,11 +166,23 @@ export class Rocket {
   private flightSpeed = 0
 
   constructor(scene: T.Scene, private speed = 16) {
-    const body = new T.Mesh(rocketGeometry, mat.steel)
-    body.position.y = -.24
-    this.flame.position.y = -.81
+    const body = new T.Mesh(rocketBody, mat.steel)
+    body.position.y = -.77
+    const nose = new T.Mesh(rocketNose, mat.red)
+    nose.position.y = -.17
+    const collar = new T.Mesh(engineBand, mat.amber)
+    collar.position.y = -.49
+    const nozzle = new T.Mesh(engineBand, mat.dark)
+    nozzle.position.y = -1.21
+    for (let i = 0; i < 4; i++) {
+      const mount = new T.Group()
+      mount.rotation.y = i * Math.PI / 2
+      box(mount, mat.yellow, .255, -1.02, 0, .26, .32, .065)
+      this.group.add(mount)
+    }
+    this.flame.position.y = -1.56
     this.flame.rotation.z = Math.PI
-    this.group.add(body, this.flame)
+    this.group.add(body, nose, collar, nozzle, this.flame)
     this.group.visible = false
     scene.add(this.group)
   }

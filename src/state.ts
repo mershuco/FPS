@@ -13,7 +13,8 @@ export const BEST_TIME_KEY = 'cooling-best-v2'
 export const roundHealth = (value: number) => Math.round(value * 100) / 100
 export const BOSS_HEAD_MULTIPLIER = 1.1
 export const BOSS_HEALTH = roundHealth(weapons[0].damage * BOSS_HEAD_MULTIPLIER * weapons[0].capacity / .25)
-export const MAX_SHIELD = 50
+export const MAX_SHIELD = 75
+export const HEALTH_DROP_CHANCE = .4
 
 export function bossCoverStage(hp: number, maximum: number) {
   if (hp <= 0) return null

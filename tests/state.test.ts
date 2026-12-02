@@ -41,7 +41,7 @@ test('pointer lock rejects recentering and invalid samples while preserving ordi
 
 test('shield absorbs damage first and health cannot become negative', () => {
   const run = new Run()
-  assert.equal(applyDamage(run, 56), 6)
+  assert.equal(applyDamage(run, 81), 6)
   assert.equal(run.shield, 0)
   assert.equal(run.hp, 94)
   assert.equal(applyDamage(run, 150), 94)
@@ -67,7 +67,7 @@ test('a new run resets vitals, ammunition, stats and outcome', () => {
   old.hp = 19; old.ammo[0].mag = 2; old.stats.kills = 9; old.finish('dead')
   const next = new Run()
   assert.equal(next.hp, 100)
-  assert.equal(next.shield, 50)
+  assert.equal(next.shield, 75)
   assert.equal(next.ammo[0].mag, 24)
   assert.equal(next.stats.kills, 0)
   assert.equal(next.outcome, null)

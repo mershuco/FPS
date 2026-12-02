@@ -25,6 +25,8 @@ export class Robot {
   joints: T.Group[] = []
   core!: T.Mesh
   targets: T.Mesh[] = []
+  private intactMaterials: T.Material[] = []
+  private hitFlash = 0
   rotors: T.Group[] = []
   readonly spec
   hp: number
@@ -69,6 +71,7 @@ export class Robot {
     piece.userData.weak = weak
     piece.userData.robot = this
     this.targets.push(piece)
+    this.intactMaterials.push(m)
     if (Math.min(w, h, d) >= .09) {
       const shell = new T.Mesh(piece.geometry, this.reinforced ? reinforcedOutline : outline)
       const edge = this.kind === 'boss' ? .024 : .029
@@ -147,7 +150,17 @@ export class Robot {
     this.core = this.part(mat.red, 0, 1.51, .253, .23, .09, .06, true)
     this.part(mat.hazard, 0, .28, .22, .4, .22, .05)
   }
+  flashHit(weak: boolean) {
+    this.hitFlash = .11
+    for (const piece of this.targets) piece.material = weak ? mat.cyan : mat.white
+  }
   animate(dt: number, moving: boolean) {
+    if (this.hitFlash > 0) {
+      this.hitFlash = Math.max(0, this.hitFlash - dt)
+      if (!this.hitFlash) {
+        for (const [index, piece] of this.targets.entries()) piece.material = this.intactMaterials[index]
+      }
+    }
     if (this.hp <= 0) {
       this.deadTime += dt; this.group.rotation.z = Math.min(1.35, this.deadTime * 2.55)
       if (this.kind === 'drone') this.group.position.y = Math.max(-.13, this.group.position.y - dt * 4.8)
@@ -165,7 +178,7 @@ export class Robot {
       const angle = moving ? Math.sin(this.stride + i * Math.PI) * .37 : 0
       joint.rotation.x += (angle - joint.rotation.x) * Math.min(1, dt * 14)
     }
-    this.core.material = this.attack === 'charge' ? mat.amber : this.overdrive ? mat.violet : this.reinforced ? mat.white : mat.red
+    if (!this.hitFlash) this.core.material = this.attack === 'charge' ? mat.amber : this.overdrive ? mat.violet : this.reinforced ? mat.white : mat.red
     for (const rotor of this.rotors) rotor.rotation.y += dt * 31
   }
 }

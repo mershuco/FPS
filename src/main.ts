@@ -343,6 +343,13 @@ function frame(now: number) {
   byId('crosshair').className = [game.aimMix > .5 ? 'ads' : '', game.hitTime > 0 ? 'hit' : '', game.hitWeak ? 'weak' : ''].join(' ')
   byId('missile-danger').hidden = !game.run.active || !game.warnings.missileThreatAt(game.position)
   byId('wave-warning').hidden = !game.run.active || !game.waveVolley
+  const hitDirection = byId('hit-direction')
+  const directionOpacity = Math.max(0, Math.min(1, (.8 - (game.run.stats.time - game.damagedAt)) / .42))
+  hitDirection.hidden = !game.run.active || directionOpacity === 0
+  if (!hitDirection.hidden) {
+    hitDirection.style.opacity = String(directionOpacity)
+    hitDirection.style.setProperty('--bearing', `${game.damageBearing + game.yaw}rad`)
+  }
   const damage = byId('damage')
   const healthHaze = byId('health-haze')
   const impact = game.run.active ? game.flash * settings.flash : 0

@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { Robot, Effects, weaponModel, type BossPattern } from './actors'
-import { applyDamage, bossCoverStage, BOSS_HEAD_MULTIPLIER, MAX_SHIELD, reload, roundHealth, Run, weapons, type Settings, type Weapon } from './state'
+import { applyDamage, bossCoverStage, BOSS_HEAD_MULTIPLIER, HEALTH_DROP_CHANCE, MAX_SHIELD, reload, roundHealth, Run, weapons, type Settings, type Weapon } from './state'
 import { bossBays, DRONE_HEIGHT, Facility, mat, spawns, zones, type EnemyKind, type Solid } from './world'
 import { Sound } from './sound'
 import { EnemyBolts, GroundWarnings, Rocket, Shockwave, boltSpeed, type BoltKind } from './projectiles'
@@ -77,6 +77,7 @@ export class Game {
   muzzleTime = 0
   flash = 0
   damageSide = 0
+  damageBearing = 0
   healthHit = false
   hitTime = 0
   hitWeak = false
@@ -293,6 +294,7 @@ export class Game {
   hitRobot(bot: Robot, damage: number, point: T.Vector3, weak: boolean) {
     if (bot.hp <= 0) return
     bot.hp = roundHealth(bot.hp - damage); bot.recoil = 1; this.run.stats.hits++
+    bot.flashHit(weak)
     this.hitTime = .18; this.hitWeak = weak
     this.effects.spark(point, weak ? 12 : 7, weak ? mat.cyan : mat.amber)
     this.sound.tone(weak ? 1140 : 540, weak ? 750 : 255, .1, weak ? .22 : .11, 'triangle')
@@ -302,7 +304,7 @@ export class Game {
       bot.attack = 'idle'; bot.burst = 0
       this.effects.spark(point, bot.kind === 'boss' ? 34 : 15, mat.amber, true)
       this.sound.grit(620, .34, .22)
-      if (Math.random() < .3) this.level.dropHealth(bot.group.position.x, bot.group.position.z)
+      if (Math.random() < HEALTH_DROP_CHANCE) this.level.dropHealth(bot.group.position.x, bot.group.position.z)
       if (bot.kind === 'boss') {
         for (const wave of this.waves) wave.reset()
         this.warnings.reset(); this.groundMissile.reset(); this.missileVolley = null; this.level.setEmitters(false)
@@ -444,6 +446,8 @@ export class Game {
     this.run.stats.damage += lost
     this.healthHit = lost > 0
     this.damagedAt = this.run.stats.time; this.flash = 1
+    const dx = source.x - this.position.x, dz = source.z - this.position.z
+    this.damageBearing = Math.hypot(dx, dz) > .04 ? Math.atan2(dx, -dz) : -this.yaw
     const enemy = source.clone().sub(this.camera.position).normalize()
     this.damageSide = enemy.dot(new T.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion))
     this.kick = Math.min(.095, this.kick + .006 * this.settings.shake)
