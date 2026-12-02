@@ -22,7 +22,7 @@ export const spawns: [EnemyKind, number, number, number, boolean?][] = [
   ['guard', -4.9, -19.25, 1], ['guard', 4.92, -20.37, 1],
   ['runner', -.15, -13.4, 1], ['drone', .49, -17.4, 1],
   ['guard', -7.37, -29.45, 2], ['guard', 6.75, -31.06, 2],
-  ['runner', -.48, -30.2, 2], ['drone', 6.93, -38.48, 2], ['sentinel', -.59, -39.01, 2],
+  ['runner', -.48, -30.2, 2], ['guard', -7.23, -36.95, 2], ['drone', 6.93, -38.48, 2], ['sentinel', -.59, -39.01, 2],
   ['runner', 1.15, -46.12, 3], ['guard', 1.58, -49.74, 3],
   ['drone', -1.32, -49.0, 3], ['turret', -1.65, -49.72, 3],
   ['boss', 0, -66.6, 4],
@@ -105,7 +105,9 @@ export class Facility {
   relay = new T.Vector3(-5.25, 1.25, -32)
   panelLamp: T.Mesh
   relayLamp: T.Mesh
-  exitLamp: T.Mesh
+  private exitLamp: T.Mesh
+  private exitButton: T.Mesh
+  readonly exitButtonTop = new T.Vector3(-.365, 1.27, this.exit.z + .23)
   private exitDoors: T.Group[] = []
   pickups: T.Group[] = []
   navigationVersion = 0
@@ -145,7 +147,10 @@ export class Facility {
     this.crate(-3.4, -38.7, 2.15, 1.4); this.crate(3.55, -25.75, 1.85, 1.32)
     this.relayLamp = this.terminal(this.relay, mat.amber)
     this.panelLamp = this.terminal(this.panel, mat.dim)
-    this.exitLamp = this.terminal(this.exit, mat.amber)
+    this.exitLamp = this.terminal(this.exit, mat.amber, .39)
+    const button = this.exitButtonTop
+    box(this.group, mat.black, button.x, 1.174, button.z, .31, .095, .28)
+    this.exitButton = box(this.group, mat.amber, button.x, button.y - .024, button.z, .206, .048, .164)
     sign(this.group, '명령망 차단', 'A', this.relay.x, 1.63, this.relay.z - .34, 1.31)
     sign(this.group, '봉쇄 해제', 'B', this.panel.x, 1.63, this.panel.z - .34, 1.31)
     for (const [x, z] of [[-3.7, -58.3], [3.7, -58.3], [-4.8, -66.4], [4.8, -66.4]]) this.pillar(x, z)
@@ -244,6 +249,10 @@ export class Facility {
     const moon = new T.Mesh(new T.SphereGeometry(.94, 16, 12), new T.MeshBasicMaterial({ color: 0xc9dfec, fog: false }))
     moon.position.set(-16, 12, -122); this.group.add(moon)
   }
+  setExitControls(activated: boolean, depression = 0) {
+    this.exitButton.position.y = this.exitButtonTop.y - .024 - depression * .037
+    this.exitButton.material = this.exitLamp.material = activated ? mat.cyan : mat.amber
+  }
   setEscapeHatch(progress: number) {
     for (const [index, leaf] of this.exitDoors.entries()) {
       leaf.position.x = (index === 0 ? -1 : 1) * (.666 + progress * 1.36)
@@ -254,7 +263,7 @@ export class Facility {
     const batches = new Map<string, T.Mesh[]>()
     for (const child of [...this.group.children]) {
       if (!(child instanceof T.Mesh) || !child.visible || !(child.material instanceof T.Material) || !child.material.visible ||
-          child === this.panelLamp || child === this.relayLamp || child === this.exitLamp) continue
+          child === this.panelLamp || child === this.relayLamp || child === this.exitLamp || child === this.exitButton) continue
       const room = zones.findIndex(zone => child.position.z <= zone.near && child.position.z > zone.far)
       const key = room + ':' + child.material.uuid
       const batch = batches.get(key) ?? []
@@ -446,10 +455,10 @@ export class Facility {
     box(parent, mat.hazard, x, 1.2, z + .6, .9, .34, .05)
     box(parent, mat.cyan, x, 2.86, z + .61, .1, .54, .05)
   }
-  terminal(pos: T.Vector3, light: T.Material) {
+  terminal(pos: T.Vector3, light: T.Material, screenWidth = .72) {
     this.solid(mat.dark, pos.x, .56, pos.z, .82, 1.12, .65)
     box(this.group, mat.steel, pos.x, 1.04, pos.z, 1.12, .25, .79).rotation.x = -.20
-    const lamp = box(this.group, light, pos.x, 1.177, pos.z + .07, .72, .03, .42)
+    const lamp = box(this.group, light, pos.x + (.72 - screenWidth) / 2, 1.177, pos.z + .07, screenWidth, .03, .42)
     lamp.rotation.x = -.2
     box(this.group, mat.hazard, pos.x, .68, pos.z + .34, .52, .14, .04)
     return lamp
@@ -484,7 +493,7 @@ export class Facility {
     this.setEmitters(false); this.setEscapeHatch(0)
     for (const item of this.pickups) item.removeFromParent()
     this.pickups.length = 0
-    this.relayLamp.material = mat.amber; this.panelLamp.material = mat.dim; this.exitLamp.material = mat.amber
+    this.relayLamp.material = mat.amber; this.panelLamp.material = mat.dim; this.setExitControls(false)
   }
   blocked(x: number, z: number, bottom: number, height: number, radius: number) {
     return this.solids.some(({ bounds: b, cover }) =>

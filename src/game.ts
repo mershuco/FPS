@@ -412,7 +412,7 @@ export class Game {
     }
     if (this.zone === 5 && this.boss.hp <= 0 && near(this.level.exit, 2.8, .51)) return {
       label: '탈출 장치 작동',
-      use: () => { this.level.exitLamp.material = mat.cyan; this.run.finish('escaped') },
+      use: () => { this.run.finish('escaped') },
     }
     for (const index of [0, 1, 3]) {
       const door = this.level.doors[index]
