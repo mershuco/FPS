@@ -419,4 +419,6 @@ try {
   open('title', false); byId('lock-error').hidden = false
   text('lock-error', 'WebGL 2를 초기화할 수 없습니다. 하드웨어 가속을 지원하는 PC 브라우저에서 다시 열어 주세요.')
 }
-for (const button of byId('title-screen').querySelectorAll<HTMLButtonElement>('button:not(.primary)')) button.disabled = false
+byId('title-screen').querySelectorAll<HTMLButtonElement>('button:not(.primary)').forEach(button => {
+  button.disabled = false
+})
