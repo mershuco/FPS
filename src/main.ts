@@ -1,4 +1,3 @@
-import './style.css'
 import { Game } from './game'
 import { PointerMotion } from './pointer'
 import { zones } from './world'
@@ -26,20 +25,35 @@ let ended = false
 let lastHud = 0
 const pressed = new Set<string>()
 const pointer = new PointerMotion()
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 
-function open(menuName: Menu) {
+function showScreen(screen: Menu | 'combat' | 'escape') {
+  const wasTitle = document.body.dataset.screen === 'title'
+  document.body.dataset.screen = screen
+  if (wasTitle !== (screen === 'title')) game?.resize()
+}
+
+function open(menuName: Menu, focus = true) {
   menu = menuName
   overlay.hidden = false; hud.hidden = true; exitFeed.hidden = true
   for (const section of menuNames) byId(section + '-screen').hidden = section !== menu
   byId('scene-label').hidden = menuName !== 'title'
+  showScreen(menuName)
   remap = null
   if (menuName === 'title') {
     const record = bestTime()
-    byId('best').textContent = record === null ? '' : '최고 기록  ' + clock(record)
+    byId('best').textContent = record === null ? '' : '최고 기록 ' + clock(record)
     byId('lock-error').hidden = true
   }
-  if (menuName === 'settings') renderSettings()
+  if (menuName === 'settings') {
+    byId('fullscreen-status').hidden = true
+    renderSettings()
+  }
   if (menuName === 'controls') renderControls()
+  if (focus) {
+    const heading = menuName === 'title' ? '[data-action="begin"]' : 'h2'
+    byId(menuName + '-screen').querySelector<HTMLElement>(heading)?.focus({ preventScroll: true })
+  }
 }
 function clearInput() {
   pressed.clear(); pointer.clear(); fire = aim = click = crouch = false
@@ -89,7 +103,7 @@ document.addEventListener('pointerlockchange', () => {
     if (!pendingLock || document.hidden) { document.exitPointerLock(); return }
     pendingLock = false; started = true
     game.run.active = true; game.sound.running(true); clearInput(); pointer.locked(performance.now())
-    overlay.hidden = true; hud.hidden = false; renderHud()
+    overlay.hidden = true; hud.hidden = false; showScreen('combat'); renderHud()
   } else if (game.run.active) pause()
 })
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause('탭 전환으로 일시정지되었습니다.') })
@@ -121,17 +135,19 @@ document.addEventListener('keydown', event => {
   }
   if (remap) {
     event.preventDefault()
-    const key = event.code, status = byId('bind-status')
-    if (key === 'Escape') { renderControls('키 변경을 취소했습니다.'); return }
+    const action = remap, key = event.code, status = byId('bind-status')
+    if (key === 'Escape') { renderControls('키 변경을 취소했습니다.', action); return }
     if (!/^(Key[A-Z]|Digit\d|Arrow\w+|Space|Tab|ShiftLeft|ControlLeft|AltLeft)$/.test(key) || event.metaKey || (event.ctrlKey && key !== 'ControlLeft') || (event.altKey && key !== 'AltLeft')) {
       status.textContent = '영문자, 숫자, 방향키 또는 화면에 표시된 기본 키를 사용하세요.'; return
     }
-    const conflict = actions.find(action => action !== remap && settings.keys[action] === key)
+    const conflict = actions.find(other => other !== action && settings.keys[other] === key)
     if (conflict) { status.textContent = bindings[conflict][0] + ' 키와 겹칩니다.'; return }
-    settings.keys[remap] = key; persist(); renderControls('키를 변경했습니다.'); return
+    settings.keys[action] = key; persist(); renderControls('키를 변경했습니다.', action); return
   }
   if (!game?.run.active) {
-    if (event.code === 'Escape' && (menu === 'settings' || menu === 'controls')) open(previous)
+    if (event.code === 'Escape' && (menu === 'settings' || menu === 'controls')) {
+      open(menu === 'controls' && controlsFromSettings ? 'settings' : previous)
+    }
     return
   }
   if (event.code === 'Escape') { event.preventDefault(); pause(); return }
@@ -150,23 +166,34 @@ document.addEventListener('keydown', event => {
 })
 document.addEventListener('keyup', event => pressed.delete(event.code))
 
-const settingRows = [
-  ['sens', '마우스 감도', .25, 2.5, .05],
-  ['adsSens', '조준 감도 배율', .2, 1.25, .05],
-  ['invert', '수직 반전'],
-  ['fov', '시야각', 58, 100, 1],
-  ['toggleAim', '조준 전환 방식'],
-  ['toggleCrouch', '앉기 전환 방식'],
-  ['autoReload', '자동 재장전'],
-  ['volume', '음량', 0, 1, .05],
-  ['quality', '그래픽 품질', ['낮음', '표준', '높음']],
-  ['resolution', '내부 해상도', .45, 1, .01],
-  ['bob', '이동 시 카메라 흔들림', 0, 1, .05],
-  ['shake', '피격 및 발사 흔들림', 0, 1, .05],
-  ['flash', '섬광 강도', 0, 1, .05],
+const settingGroups = [
+  ['화면과 소리', [
+    ['quality', '그래픽 품질', ['낮음', '표준', '높음']],
+    ['resolution', '내부 해상도', .45, 1, .01, '%'],
+    ['volume', '음량', 0, 1, .05, '%'],
+    ['fov', '시야각', 58, 100, 1, '°'],
+    ['bob', '이동 시 카메라 흔들림', 0, 1, .05, '%'],
+    ['shake', '피격 및 발사 흔들림', 0, 1, .05, '%'],
+    ['flash', '섬광 강도', 0, 1, .05, '%'],
+  ]],
+  ['마우스', [
+    ['sens', '마우스 감도', .25, 2.5, .05, '×'],
+    ['adsSens', '조준 감도 배율', .2, 1.25, .05, '×'],
+    ['invert', '수직 반전'],
+  ]],
+  ['전투 조작', [
+    ['toggleAim', '조준 상태 유지'],
+    ['toggleCrouch', '앉은 상태 유지'],
+    ['autoReload', '자동 재장전'],
+  ]],
 ] as const
 function persist() {
   save('cooling-settings', settings)
+  for (const action of ['forward', 'left', 'back', 'right', 'interact'] as const) {
+    text('guide-' + action, keyLabel(settings.keys[action]))
+  }
+  text('hud-reload', keyLabel(settings.keys.reload))
+  text('hud-swap', keyLabel(settings.keys.swap))
   if (game) {
     game.settings = settings
     game.sound.setVolume(settings.volume)
@@ -176,51 +203,68 @@ function persist() {
 }
 function renderSettings() {
   const list = byId('settings-list'); list.replaceChildren()
-  for (const [key, caption, type, max, step] of settingRows) {
-    const label = document.createElement('label'), name = document.createElement('span')
-    name.textContent = caption; label.append(name)
-    if (Array.isArray(type)) {
-      const select = document.createElement('select')
-      type.forEach((option, index) => select.add(new Option(option, String(index))))
-      select.value = String(settings[key])
-      select.addEventListener('change', () => { settings.quality = Number(select.value); persist() })
-      label.append(select)
-    } else {
-      const input = document.createElement('input')
-      if (typeof type === 'number') {
-        input.type = 'range'; input.min = String(type); input.max = String(max); input.step = String(step)
-        input.value = String(settings[key])
-        input.addEventListener('input', () => { Object.assign(settings, { [key]: Number(input.value) }); persist() })
+  for (const [heading, rows] of settingGroups) {
+    const group = document.createElement('section'), title = document.createElement('h3')
+    group.className = 'settings-group'; title.textContent = heading; group.append(title)
+    for (const [key, caption, type, max, step, unit] of rows) {
+      const row = document.createElement('div'), label = document.createElement('label')
+      const id = 'setting-' + key
+      row.className = 'setting-row'; label.htmlFor = id; label.textContent = caption; row.append(label)
+      if (Array.isArray(type)) {
+        const select = document.createElement('select')
+        select.id = id
+        type.forEach((option, index) => select.add(new Option(option, String(index))))
+        select.value = String(settings[key])
+        select.addEventListener('change', () => { settings.quality = Number(select.value); persist() })
+        row.append(select)
       } else {
-        input.type = 'checkbox'; input.checked = Boolean(settings[key])
-        input.addEventListener('change', () => { Object.assign(settings, { [key]: input.checked }); persist() })
+        const input = document.createElement('input'); input.id = id
+        if (typeof type === 'number') {
+          const value = document.createElement('div'), output = document.createElement('output')
+          value.className = 'setting-value'; output.htmlFor.add(id); output.setAttribute('aria-hidden', 'true')
+          input.type = 'range'; input.min = String(type); input.max = String(max); input.step = String(step)
+          input.value = String(settings[key])
+          const showValue = () => {
+            const formatted = (unit === '%' ? Math.round(input.valueAsNumber * 100) : input.valueAsNumber) + unit
+            output.value = formatted; input.setAttribute('aria-valuetext', formatted)
+          }
+          input.addEventListener('input', () => {
+            Object.assign(settings, { [key]: input.valueAsNumber }); showValue(); persist()
+          })
+          showValue(); value.append(input, output); row.append(value)
+        } else {
+          input.type = 'checkbox'; input.checked = Boolean(settings[key])
+          input.addEventListener('change', () => { Object.assign(settings, { [key]: input.checked }); persist() })
+          row.append(input)
+        }
       }
-      label.append(input)
+      group.append(row)
     }
-    list.append(label)
+    list.append(group)
   }
-  const keyButton = document.createElement('button')
-  keyButton.dataset.action = 'controls'; keyButton.textContent = '키 설정'; keyButton.style.marginTop = '.65rem'
-  list.append(keyButton)
 }
 let controlsFromSettings = false
-function renderControls(message = '키를 클릭해 변경할 수 있습니다.') {
+function renderControls(message = '키를 선택해 변경할 수 있습니다.', focusAction?: Action) {
   remap = null
   const list = byId('controls-list'); list.replaceChildren()
-  const fixed = [['시점 · 발사 · 조준', '마우스'], ['무기 교체', '스크롤'], ['일시정지', 'Esc']]
+  const fixed = [['시점 이동, 발사, 조준', '마우스'], ['무기 교체', '스크롤'], ['일시정지', 'Esc']]
   for (const [caption, value] of fixed) {
     const row = document.createElement('div'), name = document.createElement('span'), key = document.createElement('kbd')
-    name.textContent = caption; key.textContent = value; row.append(name, key); list.append(row)
+    row.className = 'binding-row'; name.textContent = caption; key.textContent = value; row.append(name, key); list.append(row)
   }
   for (const action of actions) {
     const row = document.createElement('div'), name = document.createElement('span'), button = document.createElement('button')
-    name.textContent = bindings[action][0]; button.textContent = keyLabel(settings.keys[action])
+    row.className = 'binding-row'; name.textContent = bindings[action][0]; button.textContent = keyLabel(settings.keys[action])
+    button.setAttribute('aria-label', name.textContent + ' 키: ' + button.textContent)
+    button.setAttribute('aria-pressed', 'false')
     button.addEventListener('click', () => {
+      list.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false')
       remap = action
-      byId('bind-status').textContent = bindings[action][0] + '에 사용할 키를 누르세요. Esc 취소'
-      byId('bind-status').scrollIntoView({ block: 'nearest' })
+      button.setAttribute('aria-pressed', 'true')
+      byId('bind-status').textContent = bindings[action][0] + '에 사용할 키를 누르세요. Esc로 취소할 수 있습니다.'
     })
     row.append(name, button); list.append(row)
+    if (action === focusAction) button.focus()
   }
   byId('bind-status').textContent = message
 }
@@ -242,7 +286,11 @@ overlay.addEventListener('click', event => {
     case 'defaults': settings = defaults(); persist(); renderSettings(); break
     case 'fullscreen': {
       const toggle = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
-      void toggle.catch(() => { button.textContent = '이 브라우저에서 전체화면을 열 수 없습니다.' })
+      byId('fullscreen-status').hidden = true
+      void toggle.catch(() => {
+        byId('fullscreen-status').hidden = false
+        text('fullscreen-status', '이 브라우저에서 전체화면을 열 수 없습니다.')
+      })
       break
     }
   }
@@ -278,7 +326,7 @@ function renderHud() {
 function startEscapeFeed() {
   clearInput()
   if (document.pointerLockElement) document.exitPointerLock()
-  overlay.hidden = true; hud.hidden = true; exitFeed.hidden = false
+  overlay.hidden = true; hud.hidden = true; exitFeed.hidden = false; showScreen('escape')
   game.escape.start(game.position)
   text('feed-time', '00:00:00')
   text('feed-camera', 'CAM 06'); text('feed-location', '비상 탈출구')
@@ -288,7 +336,6 @@ function finishEscapeFeed() {
   if (exitFeed.hidden || ended) return
   game.escape.finish()
   showOutcome('escaped')
-  byId('result-screen').querySelector('button')?.focus({ preventScroll: true })
 }
 byId('skip-feed').addEventListener('click', finishEscapeFeed)
 
@@ -301,14 +348,15 @@ function showOutcome(outcome: Outcome) {
   const record = bestTime()
   const best = escaped && (record === null || stats.time < record)
   if (best) save(BEST_TIME_KEY, stats.time)
-  text('result-label', best ? '최고 기록 경신' : escaped ? '임무 완료' : '임무 중단')
+  text('result-label', best ? '최고 기록 경신' : '')
+  byId('result-label').hidden = !best
   text('result-title', escaped ? '탈출 성공' : '임무 실패')
   const pairs: [string, string | number][] = escaped
     ? [['완료 시간', clock(stats.time)], ['처치 수', stats.kills], ['명중률', stats.shots ? Math.round(stats.hits / stats.shots * 100) + '%' : '0%'], ['약점 명중', stats.weak], ['받은 체력 피해', Math.round(stats.damage)]]
     : [['실패 사유', outcome === 'dead' ? '체력 소진' : '시간 초과'], ['진행 시간', clock(stats.time)], ['처치 수', stats.kills]]
   const list = byId('result-stats'); list.replaceChildren()
   for (const [label, value] of pairs) {
-    const row = document.createElement('div'), name = document.createElement('span'), number = document.createElement('b')
+    const row = document.createElement('div'), name = document.createElement('dt'), number = document.createElement('dd')
     name.textContent = label; number.textContent = String(value); row.append(name, number); list.append(row)
   }
   open('result')
@@ -359,15 +407,16 @@ function frame(now: number) {
     damage.style.setProperty('--impact-center', `${50 - game.damageSide * 18}%`)
     damage.classList.toggle('health-hit', game.healthHit)
   }
-  game.render(!started, now / 1000)
+  game.render(!started, reducedMotion.matches ? 0 : now / 1000)
 }
 try {
   game = new Game(byId('view'), settings)
-  persist(); open('title')
+  persist(); open('title', false)
+  byId('title-screen').querySelector<HTMLButtonElement>('[data-action="begin"]')!.disabled = false
   requestAnimationFrame(frame)
 } catch (error) {
   console.error(error)
-  open('title'); byId('lock-error').hidden = false
+  open('title', false); byId('lock-error').hidden = false
   text('lock-error', 'WebGL 2를 초기화할 수 없습니다. 하드웨어 가속을 지원하는 PC 브라우저에서 다시 열어 주세요.')
-  document.querySelector<HTMLButtonElement>('[data-action="begin"]')!.disabled = true
 }
+for (const button of byId('title-screen').querySelectorAll<HTMLButtonElement>('button:not(.primary)')) button.disabled = false
