@@ -23,6 +23,8 @@ type Bolt = {
   kind: BoltKind
   damage: number
   time: number
+  muzzleOffset: T.Vector3
+  muzzleBlend: number
 }
 
 export class EnemyBolts {
@@ -32,21 +34,25 @@ export class EnemyBolts {
       const mesh = new T.Mesh(geometry, mat.amber)
       mesh.visible = false
       scene.add(mesh)
-      this.pool.push({ mesh, position: new T.Vector3(), direction: new T.Vector3(), kind: 'standard', damage: 0, time: 0 })
+      this.pool.push({ mesh, position: new T.Vector3(), direction: new T.Vector3(), kind: 'standard', damage: 0, time: 0,
+        muzzleOffset: new T.Vector3(), muzzleBlend: 0 })
     }
   }
-  launch(from: T.Vector3, direction: T.Vector3, kind: BoltKind, damage: number) {
+  launch(from: T.Vector3, direction: T.Vector3, kind: BoltKind, damage: number, visibleMuzzle?: T.Vector3) {
     const bolt = this.pool.find(item => !item.mesh.visible)
     if (!bolt) return
     bolt.position.copy(from); bolt.direction.copy(direction).normalize()
     bolt.kind = kind; bolt.damage = damage; bolt.time = kind === 'seeking' ? 2.4 : 3.4
     const style = styles[kind]
+    bolt.muzzleBlend = visibleMuzzle ? 1 : 0
+    if (visibleMuzzle) bolt.muzzleOffset.copy(visibleMuzzle).sub(from).clampLength(0, .9)
     bolt.mesh.visible = true; bolt.mesh.material = style.color
     bolt.mesh.scale.set(style.size, style.length, style.size)
     this.draw(bolt)
   }
   private draw(bolt: Bolt) {
     bolt.mesh.position.copy(bolt.position).addScaledVector(bolt.direction, -styles[bolt.kind].length * .42)
+    if (bolt.muzzleBlend > 0) bolt.mesh.position.addScaledVector(bolt.muzzleOffset, bolt.muzzleBlend)
     bolt.mesh.quaternion.setFromUnitVectors(TIP, bolt.direction)
   }
   step(dt: number, level: Facility, player: T.Vector3, eye: number,
@@ -78,6 +84,7 @@ export class EnemyBolts {
         impact(ray.at(wall, hit), 0, bolt.position)
       } else {
         bolt.position.addScaledVector(bolt.direction, travel)
+        bolt.muzzleBlend = Math.max(0, bolt.muzzleBlend - dt * 10)
         this.draw(bolt)
       }
     }
@@ -219,38 +226,143 @@ export class Rocket {
   reset() { this.group.visible = false }
 }
 
+const waveSegments = 128
+const waveFloor = new T.RingGeometry(.84, 1.012, waveSegments)
+const waveCrest = new T.LatheGeometry([
+  new T.Vector2(.964, 0), new T.Vector2(1.002, .05), new T.Vector2(.991, .15),
+  new T.Vector2(.965, .255), new T.Vector2(.934, .32), new T.Vector2(.899, .37),
+], waveSegments)
+const waveFragment = new T.BoxGeometry(1, 1, 1)
+const waveParticleMaterial = new T.MeshBasicMaterial({ color: 0xffc0f1, toneMapped: false })
+const waveSamples = 56
+
+function waveMaterial(vertical: boolean) {
+  return new T.ShaderMaterial({
+    defines: vertical ? { CREST: 1 } : {},
+    fog: true, transparent: true, depthWrite: false, side: T.DoubleSide,
+    blending: T.AdditiveBlending, toneMapped: false,
+    uniforms: T.UniformsUtils.merge([T.UniformsLib.fog, { elapsed: { value: 0 }, strength: { value: 1 } }]),
+    vertexShader: `
+      varying vec2 radial;
+      varying float height;
+      uniform float elapsed;
+      #include <common>
+      #include <fog_pars_vertex>
+      void main() {
+        vec3 point = position;
+        #ifdef CREST
+          radial = point.xz;
+          float angle = atan(radial.y, radial.x);
+          float ruffle = sin(angle * 19.0 + elapsed * 9.0) * 0.18
+            + sin(angle * 37.0 - elapsed * 7.0) * 0.12;
+          point.y *= 1.0 + ruffle;
+        #else
+          radial = point.xy;
+        #endif
+        height = position.y;
+        vec4 mvPosition = modelViewMatrix * vec4(point, 1.0);
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: `
+      varying vec2 radial;
+      varying float height;
+      uniform float elapsed;
+      uniform float strength;
+      #include <common>
+      #include <fog_pars_fragment>
+      void main() {
+        float radius = length(radial);
+        float angle = atan(radial.y, radial.x);
+        float current = sin(angle * 28.0 + elapsed * 10.0 + height * 30.0)
+          * sin(angle * 43.0 - elapsed * 7.0);
+        vec3 color = vec3(0.94, 0.065, 0.47);
+        float alpha;
+        #ifdef CREST
+          float veil = (1.0 - smoothstep(0.12, 0.37, height)) * (0.50 + current * 0.22);
+          float filament = smoothstep(0.48, 0.91, current) * (1.0 - smoothstep(0.23, 0.37, height));
+          float ridge = smoothstep(0.13, 0.21, height) * (1.0 - smoothstep(0.23, 0.35, height));
+          alpha = veil + filament * 0.39 + ridge * 0.17;
+          color = mix(color, vec3(1.0, 0.51, 0.88), filament);
+        #else
+          float lip = smoothstep(0.925, 0.985, radius) * (1.0 - smoothstep(0.993, 1.012, radius));
+          float trailSlope = (radius - 0.897) * 80.0;
+          float tail = exp(-trailSlope * trailSlope) * (0.30 + current * 0.10);
+          alpha = lip * 0.78 + tail;
+          color = mix(color, vec3(1.0, 0.63, 0.9), lip);
+        #endif
+        gl_FragColor = vec4(color, alpha * strength);
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+  })
+}
+
 export class Shockwave {
-  private ring = new T.Mesh(new T.RingGeometry(.938, 1, 100), new T.MeshBasicMaterial({
-    color: 0xff83ec, side: T.DoubleSide, transparent: true, opacity: .88, depthWrite: false,
-  }))
+  private ring = new T.Mesh(waveFloor, waveMaterial(false))
+  private column = new T.Mesh(waveCrest, waveMaterial(true))
+  private sparks = new T.InstancedMesh(waveFragment, waveParticleMaterial, waveSamples)
   private readonly maxRadius = Math.hypot(zones[4].width, zones[4].near - zones[4].far)
+  private particle = new T.Object3D()
   private radius = 0
+  private elapsed = 0
   private hit = false
 
   constructor(scene: T.Scene) {
     this.ring.rotation.x = -Math.PI / 2
-    this.ring.visible = false
-    scene.add(this.ring)
+    this.sparks.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    this.sparks.frustumCulled = false
+    scene.add(this.ring, this.column, this.sparks)
+    this.reset()
   }
 
   launch(origin: T.Vector3) {
-    this.radius = .65; this.hit = false
+    this.radius = .65; this.elapsed = 0; this.hit = false
     this.ring.position.set(origin.x, .056, origin.z)
-    this.ring.scale.setScalar(this.radius)
-    this.ring.visible = true
+    this.column.position.copy(this.ring.position).setY(.023)
+    this.sparks.position.copy(this.ring.position).setY(.022)
+    this.ring.visible = this.column.visible = this.sparks.visible = true
+    this.renderFront()
   }
 
   step(dt: number, player: T.Vector3, inArena: boolean, onHit: (origin: T.Vector3) => void) {
     if (!this.ring.visible) return
     const previous = this.radius
     this.radius += 9.3 * dt
+    this.elapsed += dt
     const distance = Math.hypot(player.x - this.ring.position.x, player.z - this.ring.position.z)
     if (!this.hit && inArena && player.y < .39 && distance >= previous * .938 - .21 && distance <= this.radius + .21) {
       this.hit = true; onHit(this.ring.position)
     }
-    this.ring.scale.setScalar(this.radius)
     if (this.radius > this.maxRadius) this.reset()
+    else this.renderFront()
   }
 
-  reset() { this.ring.visible = false }
+  private renderFront() {
+    const radius = this.radius, time = this.elapsed
+    const strength = 1 - .58 * T.MathUtils.smoothstep(radius, this.maxRadius * .77, this.maxRadius)
+    this.ring.scale.setScalar(radius)
+    this.column.scale.set(radius, Math.min(1, .55 + radius * .16), radius)
+    for (const material of [this.ring.material, this.column.material]) {
+      material.uniforms.elapsed.value = time
+      material.uniforms.strength.value = strength
+    }
+    // The fragments lift off the floor behind the crest and fall back toward it.
+    for (let i = 0; i < waveSamples; i++) {
+      const angle = i * 2.399963 + time * .13
+      const age = (time * 4.7 + i * .618034) % 1
+      const distance = Math.max(.03, radius * (.961 - age * .061) - age * .25)
+      const size = (.026 + .037 * (1 - age)) * strength
+      this.particle.position.set(Math.cos(angle) * distance, .042 + Math.sin(age * Math.PI) * (.20 + (i % 4) * .047), Math.sin(angle) * distance)
+      this.particle.rotation.set(age * Math.PI, -angle, age * 2)
+      this.particle.scale.set(size, size * (1.5 + age), size * .65)
+      this.particle.updateMatrix()
+      this.sparks.setMatrixAt(i, this.particle.matrix)
+    }
+    this.sparks.instanceMatrix.needsUpdate = true
+  }
+
+  reset() {
+    this.ring.visible = this.column.visible = this.sparks.visible = false
+  }
 }

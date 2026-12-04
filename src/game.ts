@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { Robot, Effects, weaponModel, type BossPattern } from './actors'
+import { Robot, Effects, type BossPattern } from './actors'
+import { reloadCues, WeaponView } from './weapons-view'
 import { applyDamage, bossCoverStage, BOSS_HEAD_MULTIPLIER, HEALTH_DROP_CHANCE, MAX_SHIELD, reload, roundHealth, Run, weapons, type Settings, type Weapon } from './state'
 import { bossBays, DRONE_HEIGHT, Facility, mat, spawns, zones, type EnemyKind, type Solid } from './world'
 import { Sound } from './sound'
@@ -58,7 +59,7 @@ export class Game {
   run = new Run()
   bots: Robot[] = []
   boss!: Robot
-  gear = [weaponModel(0), weaponModel(1)]
+  gear = [new WeaponView(0), new WeaponView(1)]
   equipped: Weapon = 0
   position = new T.Vector3(0, 0, 0)
   velocity = new T.Vector3()
@@ -70,7 +71,7 @@ export class Game {
   private weaponKick = 0
   reloadTime = 0
   reloadTotal = 0
-  reloadSound = false
+  private reloadEmpty = false
   equipTime = 0
   cooldown = 0
   dry = 0
@@ -143,6 +144,7 @@ export class Game {
     this.yaw = this.pitch = this.kick = this.horizontalKick = this.weaponKick = 0
     this.eye = EYE; this.equipped = 0; this.aimMix = 0
     this.cooldown = this.dry = this.reloadTime = this.equipTime = this.muzzleTime = this.hitTime = this.flash = 0
+    this.reloadEmpty = false
     this.bobClock = this.footstep = this.zone = this.speed = 0
     this.damagedAt = -10; this.prompt = null; this.panelUnlocked = this.relayOnline = false
     this.bossPhase = 1; this.phaseUntil = 0; this.rocket.reset(); this.rocketCharge = null; this.rocketUsed.clear()
@@ -222,16 +224,16 @@ export class Game {
   }
   equip(weapon: Weapon) {
     if (weapon === this.equipped || this.equipTime > 0) return
-    this.reloadTime = 0; this.equipTime = weapons[weapon].swap; this.equipped = weapon
+    this.reloadTime = 0; this.reloadEmpty = false; this.equipTime = weapons[weapon].swap; this.equipped = weapon
     this.muzzleTime = 0; this.cooldown = Math.max(this.cooldown, .035)
     this.sound.grit(1000, .17, .16, 'bandpass')
   }
   startReload() {
     const ammo = this.run.ammo[this.equipped], w = weapons[this.equipped]
     if (this.reloadTime > 0 || this.equipTime > 0 || ammo.mag >= w.capacity) return
-    this.reloadTime = this.reloadTotal = ammo.mag ? w.reload : w.emptyReload
-    this.reloadSound = false
-    this.sound.grit(1900, .17, .19, 'bandpass')
+    this.reloadEmpty = ammo.mag === 0
+    this.reloadTime = this.reloadTotal = this.reloadEmpty ? w.emptyReload : w.reload
+    this.sound.grit(1240, .10, .12, 'bandpass')
   }
   fire() {
     if (this.reloadTime || this.equipTime || this.cooldown > 0) return
@@ -541,8 +543,9 @@ export class Game {
       return
     }
     muzzle.addScaledVector(aim, clearance)
-    this.bolts.launch(muzzle, aim, kind, damage)
-    this.effects.spark(muzzle, kind === 'heavy' ? 3 : 2, kind === 'seeking' ? mat.cyan : mat.amber)
+    const emitter = bot.flashShot(this.settings.flash)
+    this.bolts.launch(muzzle, aim, kind, damage, emitter)
+    this.effects.spark(emitter ?? muzzle, kind === 'heavy' ? 3 : 2, kind === 'seeking' ? mat.cyan : mat.amber)
     this.sound.enemy(Math.max(.18, 1 - range * .045) * (kind === 'heavy' ? 1 : .65))
   }
   detectCover(from: T.Vector3) {
@@ -851,13 +854,16 @@ export class Game {
     const weapon = this.equipped, w = this.gear[weapon]
     this.aimMix = T.MathUtils.damp(this.aimMix, aim ? 1 : 0, 3 / weapons[weapon].ads, dt)
     const aimMix = this.aimMix
-    const roll = this.reloadTime ? Math.sin(Math.PI * this.reloadTime / this.reloadTotal) : 0
+    const progress = this.reloadTime ? 1 - this.reloadTime / this.reloadTotal : 0
+    const roll = T.MathUtils.smoothstep(progress, 0, .18) * (1 - T.MathUtils.smoothstep(progress, .77, 1))
     const switchDip = this.equipTime / weapons[weapon].swap
     const motion = Math.min(1, this.speed / 4) * this.settings.bob
-    w.model.position.set(T.MathUtils.lerp(.255, 0, aimMix) + Math.sin(this.bobClock) * .025 * motion,
-      T.MathUtils.lerp(-.248, weapon === 0 ? -.145 : -.122, aimMix) - .17 * roll - .22 * switchDip - (sprint ? .054 : 0) + Math.cos(this.bobClock * 2) * .012 * motion,
-      T.MathUtils.lerp(-.18, -.11, aimMix) + this.kick * .33 + this.weaponKick)
-    w.model.rotation.set(-this.kick * 1.05 - this.weaponKick * 1.3 + roll * .47, -roll * .55 + (sprint ? -.2 : 0), -.065 * (1 - aimMix) + roll * .32)
+    w.model.position.set(T.MathUtils.lerp(.255, 0, aimMix) - .087 * roll + Math.sin(this.bobClock) * .025 * motion,
+      T.MathUtils.lerp(-.248, weapon === 0 ? -.144 : -.12, aimMix) + .157 * roll - .22 * switchDip - (sprint ? .054 : 0) + Math.cos(this.bobClock * 2) * .012 * motion,
+      T.MathUtils.lerp(-.18, -.11, aimMix) - .17 * roll + this.kick * .33 + this.weaponKick)
+    w.model.rotation.set(-this.kick * 1.05 - this.weaponKick * 1.3 + roll * .16,
+      roll * .43 + (sprint ? -.2 : 0), -.065 * (1 - aimMix) - roll * .47)
+    w.pose(progress, this.reloadTime > 0 && this.reloadEmpty, this.run.ammo[weapon].mag === 0, this.muzzleTime / .045)
     w.flash.visible = this.muzzleTime > 0 && this.settings.flash > 0
     w.flash.scale.setScalar(.093 * this.settings.flash * (1 + Math.random() * .4))
     this.gear[0].model.visible = weapon === 0; this.gear[1].model.visible = weapon === 1
@@ -873,8 +879,17 @@ export class Game {
     this.weaponKick *= Math.exp(-21 * dt)
     this.hitTime -= dt; this.flash = Math.max(0, this.flash - dt * 2.9)
     if (this.reloadTime > 0) {
+      const previous = 1 - this.reloadTime / this.reloadTotal
       this.reloadTime = Math.max(0, this.reloadTime - dt)
-      if (this.reloadTime < .43 && !this.reloadSound) { this.reloadSound = true; this.sound.grit(1850, .145, .18, 'bandpass') }
+      const progress = 1 - this.reloadTime / this.reloadTotal
+      if (previous < reloadCues.release && progress >= reloadCues.release) this.sound.grit(2150, .092, .17, 'bandpass')
+      if (previous < reloadCues.seat && progress >= reloadCues.seat) {
+        this.sound.grit(1460, .12, .22, 'bandpass')
+        this.sound.tone(195, 61, .092, .10, 'triangle')
+      }
+      if (this.reloadEmpty && previous < reloadCues.chamber && progress >= reloadCues.chamber) {
+        this.sound.grit(this.equipped === 0 ? 1990 : 2650, .17, .21, 'bandpass')
+      }
       if (!this.reloadTime) reload(this.run.ammo[this.equipped], this.equipped)
     }
     const remaining = 300 - this.run.stats.time
