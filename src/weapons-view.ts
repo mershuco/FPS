@@ -222,16 +222,16 @@ export class WeaponView {
     const transit = lower - raise
     const rotate = transit * .45
     this.magazine.position.copy(this.socket)
-    this.magazine.position.x -= transit * .124
-    this.magazine.position.y -= transit * .39
-    this.magazine.position.z += transit * .089
+    this.magazine.position.x -= transit * .058
+    this.magazine.position.y -= transit * (this.rifle ? .32 : .28)
+    this.magazine.position.z -= transit * .058
     this.magazine.rotation.set(transit * .3, transit * .13, -rotate)
     this.magazine.visible = progress < .47 || progress > .59
 
     const reach = ease(progress, .08, .25) * (1 - ease(progress, .88, 1))
     const rack = emptyReload ? ease(progress, .77, .87) * (1 - ease(progress, .88, .965)) : 0
     this.support.position.copy(this.home).lerp(this.magazine.position, reach)
-    this.support.position.x -= reach * .063 + rack * .029
+    this.support.position.x += rack * .022 - reach * .037
     this.support.position.y -= reach * .057
     this.support.position.y += rack * .21
     this.support.position.z += rack * (this.rifle ? -.04 : -.077)

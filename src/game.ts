@@ -852,17 +852,29 @@ export class Game {
   }
   updateGear(dt: number, aim: boolean, sprint: boolean) {
     const weapon = this.equipped, w = this.gear[weapon]
+    const rifle = weapon === 0
     this.aimMix = T.MathUtils.damp(this.aimMix, aim ? 1 : 0, 3 / weapons[weapon].ads, dt)
     const aimMix = this.aimMix
     const progress = this.reloadTime ? 1 - this.reloadTime / this.reloadTotal : 0
-    const roll = T.MathUtils.smoothstep(progress, 0, .18) * (1 - T.MathUtils.smoothstep(progress, .77, 1))
+    const reloadPose = T.MathUtils.smoothstep(progress, 0, .15) * (1 - T.MathUtils.smoothstep(progress, .85, 1))
     const switchDip = this.equipTime / weapons[weapon].swap
-    const motion = Math.min(1, this.speed / 4) * this.settings.bob
-    w.model.position.set(T.MathUtils.lerp(.255, 0, aimMix) - .087 * roll + Math.sin(this.bobClock) * .025 * motion,
-      T.MathUtils.lerp(-.248, weapon === 0 ? -.144 : -.12, aimMix) + .157 * roll - .22 * switchDip - (sprint ? .054 : 0) + Math.cos(this.bobClock * 2) * .012 * motion,
-      T.MathUtils.lerp(-.18, -.11, aimMix) - .17 * roll + this.kick * .33 + this.weaponKick)
-    w.model.rotation.set(-this.kick * 1.05 - this.weaponKick * 1.3 + roll * .16,
-      roll * .43 + (sprint ? -.2 : 0), -.065 * (1 - aimMix) - roll * .47)
+    const motion = Math.min(1, this.speed / 4) * this.settings.bob * (1 - .72 * reloadPose)
+    const readyX = T.MathUtils.lerp(.255, 0, aimMix)
+    const readyY = T.MathUtils.lerp(-.248, rifle ? -.144 : -.12, aimMix) - (sprint ? .054 : 0)
+    const readyZ = T.MathUtils.lerp(-.18, -.11, aimMix)
+    // A narrow frame needs extra clearance for the supporting hand.
+    const aspect = this.viewCamera.aspect
+    const reloadX = .298 * aspect + .06 * (1 - T.MathUtils.smoothstep(aspect, 4 / 3, 1.6))
+    w.model.position.set(
+      T.MathUtils.lerp(readyX, reloadX, reloadPose) + Math.sin(this.bobClock) * .025 * motion,
+      T.MathUtils.lerp(readyY, rifle ? -.218 : -.181, reloadPose) - .22 * switchDip + Math.cos(this.bobClock * 2) * .012 * motion,
+      T.MathUtils.lerp(readyZ, rifle ? -.465 : -.55, reloadPose) + this.kick * .33 + this.weaponKick,
+    )
+    w.model.rotation.set(
+      -this.kick * 1.05 - this.weaponKick * 1.3 + reloadPose * .105,
+      T.MathUtils.lerp(sprint ? -.2 : 0, rifle ? -.21 : -.14, reloadPose),
+      T.MathUtils.lerp(-.065 * (1 - aimMix), -.33, reloadPose),
+    )
     w.pose(progress, this.reloadTime > 0 && this.reloadEmpty, this.run.ammo[weapon].mag === 0, this.muzzleTime / .045)
     w.flash.visible = this.muzzleTime > 0 && this.settings.flash > 0
     w.flash.scale.setScalar(.093 * this.settings.flash * (1 + Math.random() * .4))
